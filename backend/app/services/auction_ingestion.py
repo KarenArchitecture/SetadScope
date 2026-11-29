@@ -230,6 +230,7 @@ def import_auction_pages(
     collection_group: str | None = None,
     *,
     incomplete_reason: str | None = None,
+    publication_filter=None,
 ) -> dict[str, int]:
     group = resolve_collection_group(category, collection_group)
     if category not in AUCTION_CATEGORIES:
@@ -265,6 +266,8 @@ def import_auction_pages(
                 if item is None:
                     totals["skipped_missing_id" if status == "missing_id" else "skipped_invalid_record"] += 1
                     continue
+                if publication_filter is not None and not publication_filter(item["site_show_start_at"] or item["publish_start_at"]):
+                    continue
                 if item["has_keyword_match"]:
                     totals["matched"] += 1
                 stmt = insert(Auction).values(**item)
@@ -296,7 +299,8 @@ def import_auction_pages(
                     totals["unchanged"] += 1
                 else:
                     totals["changed"] += 1
-            db.commit()
+            if publication_filter is None:
+                db.commit()
             if progress_callback:
                 progress_callback({"pages_completed": i, "total_pages": len(paths), **totals})
         run = db.get(IngestionRun, run_id)

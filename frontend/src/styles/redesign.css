@@ -769,20 +769,13 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
 @media (max-width: 720px) {
   .topbar {
     min-height: 54px;
-    grid-template-columns: minmax(0, 1fr) 42px;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 9px 12px;
     padding-block: 10px;
   }
   .topbar__breadcrumb { font-size: 11px; }
   .topbar__actions { gap: 8px; }
   .topbar > .global-search-bar { width: 100%; }
-  .global-collection-control__button {
-    width: 42px;
-    min-width: 42px;
-    padding-inline: 0;
-    justify-content: center;
-  }
-  .global-collection-control__button span { display: none; }
   .global-search-bar kbd { display: none; }
 }
 
@@ -804,23 +797,12 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
   background: var(--surface);
   box-shadow: 0 5px 18px var(--shadow);
 }
-.collection-action-card__collect,
 .collection-action-card__export {
   width: 100%;
   min-width: 0;
   min-height: 40px;
   padding-inline: 9px;
   white-space: nowrap;
-}
-.collection-action-card__collect {
-  overflow: hidden;
-  justify-content: center;
-  gap: 8px;
-  font-size: 12px;
-}
-.collection-action-card__collect span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .collection-action-card__last-updated {
   display: block;

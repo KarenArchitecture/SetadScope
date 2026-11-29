@@ -19,8 +19,8 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.raw_cleanup import prune_previous_runs
-from app.db.models import Auction, AppSetting, CollectionOperation, IngestionRun
-from app.services.date_normalization import TEHRAN, persian_timestamp
+from app.db.models import Auction, AppSetting, CollectionOperation, IngestionRun, Tender
+from app.services.date_normalization import TEHRAN, parse_filter_bound, persian_timestamp
 from app.db.session import SessionLocal, get_db
 from app.jobs import latest_run_files
 from app.services.ingestion import RAW_DIR, import_pages
@@ -35,7 +35,7 @@ from app.auction_category_jobs import category_raw_dir, latest_category_files, p
 from app.excel_api import ExportProgress, excel_download, router as excel_router, track_excel_export
 from app.services.keyword_settings import SETTING_KEY, configured_keywords, validate_keywords
 from app.services.listing_filters import announced_today, date_range
-from app.services.tender_ingestion import RAW_DIR as TENDER_RAW_DIR, import_tender_pages
+from app.services.tender_ingestion import RAW_DIR as TENDER_RAW_DIR, SOURCE as TENDER_SOURCE, import_tender_pages
 from app.tender_jobs import latest_tender_run_files
 from app.tender_api import router as tenders_router
 from app.search_api import router as global_search_router
@@ -80,7 +80,6 @@ ORDER_FIELDS = {
 AuctionCategory = Literal["movable", "immovable", "rental", "minor", "clearance"]
 
 PROGRESS_PREFIX = "PROGRESS_JSON:"
-INCREMENTAL_PAGES = 10
 collection_lock = threading.Lock()
 
 COLLECTION_GROUP_LABELS = {
@@ -311,7 +310,8 @@ def run_collection_job(
         state_key = collection_state_key(group, category)
 
     with collection_lock:
-        strategy = collection_states.get(active_batch_key(), {}).get("strategy")
+        operation = dict(collection_states.get(active_batch_key(), {}))
+    strategy = operation.get("strategy")
     started_at = datetime.now(timezone.utc).isoformat()
     initial = initial_collection_state(kind, group, category)
     initial.update({
@@ -349,15 +349,36 @@ def run_collection_job(
             ]
 
         raw_dir = None
-        if strategy == "incremental":
+        date_filter = None
+        if strategy in {"incremental", "recent", "custom"}:
+            lower = datetime.fromisoformat(operation["publication_from"]) if operation.get("publication_from") else None
+            upper = datetime.fromisoformat(operation["publication_to"]) if operation.get("publication_to") else None
+            if strategy == "incremental":
+                with SessionLocal() as session:
+                    if kind == "tenders":
+                        lower = session.scalar(select(func.max(Tender.public_notification_at)).where(
+                            Tender.source == TENDER_SOURCE,
+                        ))
+                    else:
+                        lower = session.scalar(select(func.max(ORDER_FIELDS["announcement_at"])).where(
+                            Auction.collection_group == group, Auction.category == category,
+                        ))
+            def date_filter(value):
+                if lower is None and upper is None:
+                    return True
+                if value is None or (upper is not None and value > upper):
+                    return False
+                if lower is None:
+                    return True
+                return value > lower if strategy == "incremental" else value >= lower
+
+            # The source adapters do not guarantee publication order across pages.
+            # Read through the available pages and filter before upserting.
             base_dir = TENDER_RAW_DIR if kind == "tenders" else category_raw_dir(group, category)
-            raw_dir = base_dir / "incremental"
-            last_page = INCREMENTAL_PAGES - 1 if category == "clearance" else INCREMENTAL_PAGES
-            collector_args.extend(["--end-page", str(last_page), "--raw-dir", str(raw_dir)])
-            if category == "clearance":
-                # Each refresh must read the head again, even after a capped or interrupted run.
-                collector_args.append("--fresh")
-        elif strategy == "full" and kind == "auctions":
+            raw_dir = base_dir / "updates"
+            collector_args.extend(["--raw-dir", str(raw_dir)])
+
+        if strategy and kind == "auctions":
             collector_args.append("--fresh")
 
         if kind == "auctions" and category == "clearance":
@@ -423,7 +444,9 @@ def run_collection_job(
         output = "\n".join(output_lines)[-5000:]
         incomplete = return_code != 0
         reason = failure_message or f"{state_key} collector exited with code {return_code}"
-        if incomplete and not (kind == "auctions" and category == "clearance" and partial_manifest):
+        if incomplete and (strategy in {"incremental", "recent", "custom"} or not (
+            kind == "auctions" and category == "clearance" and partial_manifest
+        )):
             raise RuntimeError(failure_message or output or reason)
 
         with collection_lock:
@@ -474,15 +497,17 @@ def run_collection_job(
                 progress_percent=min(percent, 99),
             )
 
+        import_options = {"publication_filter": date_filter} if date_filter is not None else {}
         with SessionLocal() as session:
             if kind == "tenders":
-                totals = import_tender_pages(session, files, progress_callback=report_import_progress)
+                totals = import_tender_pages(session, files, progress_callback=report_import_progress, **import_options)
             else:
                 totals = import_auction_pages(
                     session, files, category,
                     progress_callback=report_import_progress,
                     collection_group=group,
                     incomplete_reason=reason if incomplete else None,
+                    **import_options,
                 )
 
         try:
@@ -1062,16 +1087,33 @@ def get_global_collection_status(db: Session = Depends(get_db)):
     return operation_status(db, "global", len(GLOBAL_COLLECTION_SOURCES))
 
 
-def start_operation(background_tasks: BackgroundTasks, scope: str) -> dict:
+class CollectionOptions(BaseModel):
+    strategy: Literal["incremental", "recent", "full", "custom"] = "incremental"
+    date_from: str | None = None
+    date_to: str | None = None
+    confirmed: bool = False
+
+
+def start_operation(background_tasks: BackgroundTasks, scope: str, options: CollectionOptions | None = None) -> dict:
+    options = options or CollectionOptions()
+    strategy = "full" if scope == "full" else options.strategy
+    lower = upper = None
+    if strategy == "recent":
+        upper = datetime.now(timezone.utc)
+        lower = upper - timedelta(hours=24)
+    elif strategy == "custom":
+        lower = parse_filter_bound(options.date_from)
+        upper = parse_filter_bound(options.date_to, end_of_day=True)
+        if lower is None or upper is None or lower > upper:
+            raise HTTPException(422, "ابتدا و انتهای بازه را به ترتیب وارد کنید.")
     sources = section_sources(scope)
     key = scope if scope in {"global", "full"} else f"section:{scope}"
     initial = initial_global_collection_state(
         kind="global" if scope == "global" else "auction_batch", total_sources=len(sources),
     )
-    initial.update(strategy="full" if scope == "full" else "incremental",
-                   record_history=True, persisting=True)
-    if scope != "full":
-        initial["page_limit_per_source"] = INCREMENTAL_PAGES
+    initial.update(strategy=strategy, record_history=True, persisting=True,
+                   publication_from=lower.isoformat() if lower else None,
+                   publication_to=upper.isoformat() if upper else None)
     response = reserve_collection_batch(key, initial, include_tenders=True)
     if scope == "global":
         background_tasks.add_task(run_global_collection_job)
@@ -1098,13 +1140,13 @@ def get_operation_status(scope: Scope, db: Session = Depends(get_db)):
 
 @app.post("/api/collection/operations/{scope}/run", status_code=202)
 def start_collection_operation(
-    scope: Scope, background_tasks: BackgroundTasks, confirmed: bool = Body(default=False, embed=True),
+    scope: Scope, background_tasks: BackgroundTasks, options: CollectionOptions | None = None,
 ):
     if scope == "targeted":
         raise HTTPException(422, "دریافت بازه‌ای برای منابع ستاد تأیید نشده است.")
-    if scope == "full" and not confirmed:
+    if scope == "full" and not (options and options.confirmed):
         raise HTTPException(422, "شروع اسکن کامل نیاز به تأیید دارد.")
-    return start_operation(background_tasks, scope)
+    return start_operation(background_tasks, scope, options)
 
 
 @app.post("/api/collection/operations/{scope}/stop")
@@ -1180,7 +1222,6 @@ def start_quick(kind: QuickKind, background_tasks: BackgroundTasks, db: Session 
     with collection_lock:
         batch = collection_states[key]
         batch["strategy"] = "incremental"
-        batch["page_limit_per_source"] = INCREMENTAL_PAGES
         for source in sources:
             previous = collection_states[global_source_state_key(source)]
             finished = previous.get("finished_at")

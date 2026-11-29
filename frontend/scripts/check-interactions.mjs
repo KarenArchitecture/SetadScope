@@ -72,9 +72,9 @@ assert.match(app, /<GlobalSearchPage key=\{routeVersion\}/);
 assert.match(app, /<Topbar/);
 assert.match(topbar, /<GlobalSearchBar onNavigate=\{onNavigate\} initialQuery=\{initialQuery\}/);
 assert.ok(topbar.includes('<GlobalCollectionControl apiOnline={apiOnline} />'));
-assert.match(globalCollection, /role="dialog"/);
+assert.match(globalCollection, /<CollectionRunButton/);
 assert.match(globalCollection, /getGlobalCollectionStatus/);
-assert.match(globalCollection, /startGlobalCollection/);
+assert.match(globalCollection, /collectionOperation\("global", "run", options\)/);
 assert.match(globalCollection, /failed_sources/);
 assert.match(globalCollection, /منبع/);
 assert.match(topbar, /اتصال به سرور برقرار است/);
@@ -177,10 +177,10 @@ assert.match(dashboard, /تلاش مجدد از صفحه/);
 
 // Section updates remain stable when table source filters change.
 assert.match(dashboard, /const collectionScopeKey = isClearance \? "clearance" : kind/);
-assert.match(dashboard, /collectionOperation\(collectionScopeKey, "run"\)/);
+assert.match(dashboard, /collectionOperation\(collectionScopeKey, "run", options\)/);
 assert.match(dashboard, /collectionOperation\(entry\.target, "status"\)/);
 assert.match(dashboard, /version !== entry\.version/);
-assert.match(dashboard, /headerActions=\{[\s\S]*?<TargetedCollectionControl/);
-assert.match(dashboard, /key=\{JSON\.stringify\(\[kind, collectionGroup, scopedCategories\]\)\}/);
-assert.match(settings, /<GlobalCollectionControl apiOnline=\{apiOnline\} fullScan \/>/);
-console.log("Toast, section scope, targeted control and full scan checks passed.");
+assert.match(dashboard, /<CollectionRunButton/);
+assert.doesNotMatch(dashboard, /TargetedCollectionControl/);
+assert.doesNotMatch(settings, /<GlobalCollectionControl/);
+console.log("Toast, section scope and collection controls checks passed.");

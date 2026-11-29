@@ -137,9 +137,9 @@ export async function quickRequest(kind, action, startedAt) {
   return response.data;
 }
 
-export async function collectionOperation(scope, action, confirmed = false) {
+export async function collectionOperation(scope, action, options) {
   const url = "/api/collection/operations/" + scope + "/" + action;
   const response = action === "status" ? await api.get(url) :
-    action === "stop" ? await api.post(url) : await api.post(url, { confirmed });
+    action === "stop" ? await api.post(url) : await api.post(url, options);
   return response.data;
 }

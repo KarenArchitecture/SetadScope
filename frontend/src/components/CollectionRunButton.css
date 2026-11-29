@@ -1,0 +1,95 @@
+.collection-run { position: relative; min-width: 0; }
+.collection-run__split {
+  display: flex;
+  align-items: stretch;
+  min-height: 42px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.collection-run__split button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.collection-run__primary { flex: 1; white-space: nowrap; }
+.collection-run__split .collection-run__toggle {
+  position: relative;
+  padding: 0 9px;
+}
+.collection-run__toggle::before {
+  content: "";
+  position: absolute;
+  inset-block: 9px;
+  inset-inline-start: 0;
+  width: 1px;
+  background: currentColor;
+  opacity: .25;
+}
+.collection-run__toggle svg { transition: transform .18s ease; }
+.collection-run__toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.collection-run__split button:hover:not(:disabled) { background: var(--accent-hover); }
+.collection-run button:disabled { opacity: .55; cursor: not-allowed; }
+.collection-run__options {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 6px);
+  z-index: 65;
+  display: grid;
+  gap: 3px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 23px var(--shadow);
+  animation: collection-options-in .18s ease-out both;
+}
+.collection-run__options > button, .collection-run__dates > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  text-align: start;
+  cursor: pointer;
+}
+.collection-run__options button[aria-pressed="true"], .collection-run__dates > button,
+.collection-run__options > button:hover { background: var(--accent-soft); color: var(--accent); }
+.collection-run__dates { display: grid; gap: 6px; padding: 4px; }
+.collection-run__dates small { color: var(--text-secondary); }
+@keyframes collection-options-in {
+  from { opacity: 0; translate: 0 -5px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .collection-run__options { animation: none; }
+  .collection-run__toggle svg { transition: none; }
+}
+.collection-run__dates .jalali-calendar {
+  left: 0;
+  right: auto;
+}
+.collection-run__dates .jalali-date-picker__trigger {
+  padding-inline: 7px;
+}
+@media (max-width: 720px) {
+  .global-collection-control .collection-run__split button { padding-inline: 7px; }
+  .global-collection-control .collection-run__primary { gap: 4px; font-size: 11px; }
+  .global-collection-control .collection-run__primary svg { width: 14px; }
+}

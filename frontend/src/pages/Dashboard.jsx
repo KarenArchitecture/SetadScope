@@ -22,7 +22,7 @@ import {
   listingQueryParams,
 } from "../services/api";
 import ListingTable from "../components/ListingTable";
-import TargetedCollectionControl from "../components/TargetedCollectionControl";
+import CollectionRunButton from "../components/CollectionRunButton";
 import CollectionWait from "../components/CollectionWait";
 import ExcelExportButton from "../components/ExcelExportButton";
 import FiltersPanel from "../components/FiltersPanel";
@@ -309,9 +309,6 @@ function CollectionProgress({ state, kind, onDismiss, onStop, onRetry, retrying 
           </button>
         </div>
       )}
-      {state.page_limit_per_source && <p className="collection-progress__message">
-        تا {formatNumber(state.page_limit_per_source)} صفحهٔ اول از هر منبع بررسی می‌شود.
-      </p>}
       <CollectionWait state={state} />
       <div className="collection-progress__metrics">
         {isBatch ? (
@@ -1065,7 +1062,7 @@ export default function Dashboard({ kind }) {
     setPage(1);
   }
 
-  async function handleCollection() {
+  async function handleCollection(options) {
     const scopeKey = collectionScopeKey;
     const targets = collectionTargets.current;
     if (!targets.has(scopeKey)) {
@@ -1087,7 +1084,7 @@ export default function Dashboard({ kind }) {
       { duration: 0 },
     );
     try {
-      const nextState = await collectionOperation(collectionScopeKey, "run");
+      const nextState = await collectionOperation(collectionScopeKey, "run", options);
       entry.state = {
         ...nextState,
         last_updated_at: nextState.last_updated_at ?? entry.state.last_updated_at,
@@ -1192,12 +1189,8 @@ export default function Dashboard({ kind }) {
               className="collection-action-card"
               aria-label="عملیات داده"
             >
-              <button
-                className="button button--primary collection-action-card__collect"
-                onClick={handleCollection}
-                disabled={collectionRunning || collectionStarting}
-                aria-label={"به‌روزرسانی " + collectionLabel}
-              >
+              <CollectionRunButton label={"به‌روزرسانی " + collectionLabel}
+                onRun={handleCollection} busy={collectionRunning || collectionStarting}>
                 {collectionRunning || collectionStarting ? (
                   <LoaderCircle size={16} className="spin" />
                 ) : (
@@ -1208,7 +1201,7 @@ export default function Dashboard({ kind }) {
                     ? "در حال اجرا..."
                     : "به‌روزرسانی " + collectionLabel}
                 </span>
-              </button>
+              </CollectionRunButton>
               <span
                 className="collection-action-card__last-updated"
                 title={formatLastCollectionUpdate(
@@ -1357,14 +1350,6 @@ export default function Dashboard({ kind }) {
           onSort={handleSort}
           headerActions={
             <div className="table-export-actions">
-              <TargetedCollectionControl
-                key={JSON.stringify([kind, collectionGroup, scopedCategories])}
-                scopeLabel={isTender ? collectionLabel : [
-                  GROUP_LABELS[collectionGroup],
-                  isClearance ? collectionLabel : auctionCategory === "all"
-                    ? "همهٔ انواع مزایده" : CATEGORY_LABELS[auctionCategory],
-                ].join(" · ")}
-              />
               {isTender && prioritizeGolestan && (
                 <span className="table-priority-count">
                   <strong>{formatNumber(result.golestan_count || 0)}</strong> آگهی گلستان در نتایج فعلی

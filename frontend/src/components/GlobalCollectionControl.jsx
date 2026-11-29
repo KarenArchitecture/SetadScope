@@ -3,9 +3,9 @@ import { AlertCircle, CheckCircle2, LoaderCircle, RefreshCw, X } from "lucide-re
 import {
   collectionOperation,
   getGlobalCollectionStatus,
-  startGlobalCollection,
 } from "../services/api";
 import { notifyToast } from "../utils/toast";
+import CollectionRunButton from "./CollectionRunButton";
 import CollectionWait from "./CollectionWait";
 import "./GlobalCollectionControl.css";
 
@@ -14,10 +14,9 @@ function formatNumber(value) {
   return new Intl.NumberFormat("fa-IR").format(value);
 }
 
-export default function GlobalCollectionControl({ apiOnline, fullScan = false }) {
-  const label = fullScan ? "اسکن کامل ستاد" : "به‌روزرسانی سراسری";
+export default function GlobalCollectionControl({ apiOnline }) {
+  const label = "به‌روزرسانی سراسری";
   const [state, setState] = useState(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [failuresOpen, setFailuresOpen] = useState(false);
@@ -49,7 +48,7 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
       requestInFlight = true;
       const version = requestVersion.current;
       try {
-        const next = fullScan ? await collectionOperation("full", "status") : await getGlobalCollectionStatus();
+        const next = await getGlobalCollectionStatus();
         if (active && version === requestVersion.current) setState(next);
       } catch {
         // Keep the last known state visible during temporary API interruptions.
@@ -64,18 +63,9 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
       active = false;
       window.clearInterval(timer);
     };
-  }, [fullScan, isRunning]);
+  }, [isRunning]);
 
-  useEffect(() => {
-    if (!confirmOpen) return undefined;
-    function closeOnEscape(event) {
-      if (event.key === "Escape" && !submitting) setConfirmOpen(false);
-    }
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [confirmOpen, submitting]);
-
-  async function handleStart() {
+  async function handleStart(options) {
     setSubmitting(true);
     const toastId = notifyToast(
       "loading",
@@ -83,13 +73,12 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
       { duration: 0 },
     );
     try {
-      const next = fullScan ? await collectionOperation("full", "run", true) : await startGlobalCollection();
+      const next = await collectionOperation("global", "run", options);
       requestVersion.current += 1;
       setState(next);
       setStartedHere(true);
       setDismissedRun(null);
       setFailuresOpen(false);
-      setConfirmOpen(false);
       notifyToast(
         "info",
         label + " آغاز شد.",
@@ -108,7 +97,7 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
     if (stopping) return;
     setStopping(true);
     try {
-      const next = await collectionOperation(fullScan ? "full" : "global", "stop");
+      const next = await collectionOperation("global", "stop");
       setState(next);
       notifyToast("info", "درخواست توقف عملیات ثبت شد.");
     } catch (error) {
@@ -120,21 +109,9 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
 
   return (
     <>
-      <div className={"global-collection-control" + (fullScan ? " global-collection-control--settings" : "")}>
-        <button
-          type="button"
-          className="global-collection-control__button"
-          onClick={() => fullScan ? setConfirmOpen(true) : handleStart()}
-          disabled={!apiOnline || isRunning || submitting}
-          title={
-            !apiOnline
-              ? "ارتباط با سرور برقرار نیست"
-              : isRunning
-                ? label + " در حال اجراست"
-                : label
-          }
-          aria-label={label}
-        >
+      <div className="global-collection-control">
+        <CollectionRunButton label={label} onRun={handleStart}
+          disabled={!apiOnline} busy={isRunning || submitting}>
           {isRunning || submitting
             ? <LoaderCircle size={17} className="spin" />
             : <RefreshCw size={17} />}
@@ -143,7 +120,7 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
               ? "در حال بروزرسانی " + formatNumber(state.current_source_index) + "/" + formatNumber(state.total_sources)
               : label}
           </span>
-        </button>
+        </CollectionRunButton>
 
         {state?.last_updated_at && <small className="collection-action-card__last-updated">
           {"آخرین اجرای موفق " + new Date(state.last_updated_at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}
@@ -199,9 +176,6 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
             <p className="global-collection-control__message">
               {isRunning ? (stopping ? "در حال توقف عملیات…" : state.current_message || state.message) : state.message}
             </p>
-            {state.page_limit_per_source && <p className="global-collection-control__message">
-              تا {formatNumber(state.page_limit_per_source)} صفحهٔ اول از هر منبع بررسی می‌شود.
-            </p>}
             <CollectionWait state={state} />
             <p className="global-collection-control__message">
               {formatNumber((state.records_fetched || 0) +
@@ -280,61 +254,6 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
         )}
       </div>
 
-      {confirmOpen && (
-        <div
-          className="global-collection-dialog-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !submitting) setConfirmOpen(false);
-          }}
-        >
-          <section
-            className="global-collection-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="global-collection-dialog-title"
-            aria-describedby="global-collection-dialog-description"
-          >
-            <div className="global-collection-dialog__heading">
-              <span><RefreshCw size={19} /></span>
-              <button
-                type="button"
-                className="global-collection-control__icon-button"
-                onClick={() => !submitting && setConfirmOpen(false)}
-                aria-label="بستن پنجره تایید"
-                disabled={submitting}
-              >
-                <X size={17} />
-              </button>
-            </div>
-            <h2 id="global-collection-dialog-title">اسکن کامل ستاد شروع شود؟</h2>
-            <p id="global-collection-dialog-description">
-              تمام صفحات قابل دریافت منابع فعلی ستاد از ابتدا بررسی می‌شوند.
-              این عملیات می‌تواند زمان‌بر باشد.
-            </p>
-            <div className="global-collection-dialog__actions">
-              <button
-                type="button"
-                className="global-collection-dialog__cancel"
-                onClick={() => setConfirmOpen(false)}
-                disabled={submitting}
-              >
-                انصراف
-              </button>
-              <button
-                type="button"
-                className="global-collection-dialog__confirm"
-                onClick={handleStart}
-                disabled={submitting || !apiOnline}
-              >
-                {submitting
-                  ? <LoaderCircle size={16} className="spin" />
-                  : <RefreshCw size={16} />}
-                شروع اسکن کامل
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
     </>
   );
 }

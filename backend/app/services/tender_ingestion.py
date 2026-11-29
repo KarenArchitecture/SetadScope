@@ -81,7 +81,7 @@ def project_tender_record(record: dict[str, Any], keywords: tuple[str, ...] | No
     }, "ready"
 
 
-def import_tender_pages(db: Session, paths: list[Path], progress_callback=None) -> dict[str, int]:
+def import_tender_pages(db: Session, paths: list[Path], progress_callback=None, *, publication_filter=None) -> dict[str, int]:
     """Import tender pages and persist a scoped history record for the run."""
     totals = {
         "fetched": 0,
@@ -118,6 +118,8 @@ def import_tender_pages(db: Session, paths: list[Path], progress_callback=None) 
                         totals["skipped_invalid_record"] += 1
                     continue
 
+                if publication_filter is not None and not publication_filter(item["public_notification_at"]):
+                    continue
                 if item["has_keyword_match"]:
                     totals["matched"] += 1
 
@@ -145,7 +147,8 @@ def import_tender_pages(db: Session, paths: list[Path], progress_callback=None) 
                 else:
                     totals["changed"] += 1
 
-            db.commit()
+            if publication_filter is None:
+                db.commit()
             if progress_callback:
                 progress_callback({
                     "pages_completed": page_index,

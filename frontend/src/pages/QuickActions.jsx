@@ -127,8 +127,6 @@ export default function QuickActions({ visible }) {
       {state?.reused_sources > 0 && <p>{fa(state.reused_sources)} منبع در ۱۵ دقیقهٔ اخیر به‌روز شده و از دادهٔ ذخیره‌شده استفاده شد.</p>}
       {state?.total_sources > 0 && <><progress max="100" value={state.overall_progress_percent}/><p>{fa(state.completed_sources)} از {fa(state.total_sources)} منبع · {fa(state.overall_progress_percent)}٪</p></>}
       {state?.failed_sources?.map(s => <p key={s.key}>{s.label} · {s.error}</p>)}
-      {state?.page_limit_per_source && state.total_sources > 0 &&
-        <p>به‌روزرسانی تا {fa(state.page_limit_per_source)} صفحهٔ اول هر منبع را بررسی می‌کند.</p>}
       {partial && <p>بعضی منابع ناموفق بودند. فایل موجود ممکن است ناقص باشد.</p>}
       {!stopping && (exportReady || partial) && action &&
         <ExcelExportButton autoStart={exportReady && !exportDone} onComplete={() => { setExportDone(true); sessionStorage.removeItem(key); }}

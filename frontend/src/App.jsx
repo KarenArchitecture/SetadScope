@@ -160,7 +160,7 @@ export default function App() {
           />
           <QuickActions visible={page === "quick"} />
           {page === "quick" ? null : page === "settings"
-            ? <Settings key={routeVersion} apiOnline={apiOnline} theme={theme} onThemeToggle={onThemeToggle} />
+            ? <Settings key={routeVersion} theme={theme} onThemeToggle={onThemeToggle} />
             : page === "search"
               ? <GlobalSearchPage key={routeVersion} query={initialQuery} onQueryChange={updateTableQuery} />
               : <ListingPage key={page} kind={page} />}
