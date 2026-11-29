@@ -1226,50 +1226,29 @@ def reserve_collection_batch(batch_key: str, initial: dict, *, include_tenders: 
         return dict(initial)
 
 
-QuickKind = Literal["auctions", "tenders", "tenders_recent", "keywords"]
+QuickKind = Literal["auctions", "tenders_recent", "tenders", "auctions_golestan", "keywords"]
 
 
 @app.post("/api/quick/{kind}/run", status_code=202)
-def start_quick(kind: QuickKind, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    section = {"tenders_recent": "tenders", "keywords": "global"}.get(kind, kind)
+def start_quick(kind: QuickKind, background_tasks: BackgroundTasks):
+    section = {
+        "tenders_recent": "tenders",
+        "auctions_golestan": "auctions",
+        "keywords": "global",
+    }.get(kind, kind)
     sources = section_sources(section)
     key = f"quick:{kind}"
-    now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(minutes=15)
-    # Imports survive API restarts. A newer partial or failed import invalidates reuse.
-    runs = db.execute(select(
-        IngestionRun.collection_group, IngestionRun.category, IngestionRun.status, IngestionRun.finished_at,
-    ).where(IngestionRun.kind.in_({source["kind"] for source in sources}), or_(
-        IngestionRun.started_at >= cutoff, IngestionRun.finished_at >= cutoff,
-    )).order_by(IngestionRun.id.desc()))
-    latest = {}
-    for group, category, status, finished in runs:
-        latest.setdefault((group, category), (status, finished))
-    state = reserve_collection_batch(key, initial_global_collection_state(total_sources=len(sources)),
-                                     include_tenders=section in {"tenders", "global"})
-    pending = []
-    with collection_lock:
-        batch = collection_states[key]
-        batch["strategy"] = "incremental"
-        for source in sources:
-            previous = collection_states[global_source_state_key(source)]
-            finished = previous.get("finished_at")
-            if previous["status"] == "idle":
-                status, timestamp = latest.get((source["collection_group"], source["category"]), (None, None))
-                fresh = status == "success" and timestamp and timestamp >= cutoff
-            else:
-                fresh = previous["status"] == "completed" and finished and datetime.fromisoformat(finished) >= cutoff
-            if not fresh:
-                pending.append(source)
-        batch["reused_sources"] = len(sources) - len(pending)
-        batch["total_sources"] = len(pending)
-        if not pending:
-            batch.update(status="completed", phase="completed", finished_at=now.isoformat(),
-                         overall_progress_percent=100, progress_percent=100,
-                         message="داده‌ها تازه‌اند. در حال تهیه اکسل از داده‌های ثبت‌شده…")
-        state = dict(batch)
-    if pending:
-        background_tasks.add_task(run_collection_batch, key, tuple(pending))
+    initial = initial_global_collection_state(total_sources=len(sources))
+    initial["strategy"] = "full"
+    if kind in {"auctions", "tenders_recent"}:
+        now = datetime.now(timezone.utc)
+        initial.update(
+            strategy="recent",
+            publication_from=(now - timedelta(hours=24)).isoformat(),
+            publication_to=now.isoformat(),
+        )
+    state = reserve_collection_batch(key, initial, include_tenders=section in {"tenders", "global"})
+    background_tasks.add_task(run_collection_batch, key, sources)
     return state
 
 

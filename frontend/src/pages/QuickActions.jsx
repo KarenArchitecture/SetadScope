@@ -1,28 +1,57 @@
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, MapPin, Minus, Tags, X } from "lucide-react";
-import { quickRequest } from "../services/api";
+import { CalendarDays, MapPin, Minus, RefreshCw, Tags, X } from "lucide-react";
+import { listingQueryParams, quickRequest } from "../services/api";
 import ExcelExportButton from "../components/ExcelExportButton";
 import "./QuickActions.css";
 
+const auctionCategories = ["movable", "immovable", "rental", "minor"];
 const actions = {
   auctions: {
     title: "مزایده‌های ۲۴ ساعت اخیر", icon: CalendarDays, source: "auctions",
-    text: "آگهی‌های منتشرشده در ۲۴ ساعت گذشته",
-    filters: "category=all&categories=movable&categories=immovable&categories=rental&categories=minor&recent_hours=24",
-  },
-  tenders: {
-    title: "مناقصه‌های گلستان", icon: MapPin, source: "tenders",
-    text: "آگهی‌های مهلت‌دار استان گلستان", filters: "province=" + encodeURIComponent("گلستان"),
+    text: "مزایده‌های مهلت‌دار، از جدیدترین آگهی",
+    filters: { category: "all", categories: auctionCategories }, recent: true,
   },
   tenders_recent: {
     title: "مناقصه‌های ۲۴ ساعت اخیر", icon: CalendarDays, source: "tenders",
-    text: "آگهی‌های منتشرشده در ۲۴ ساعت گذشته", filters: "recent_hours=24&prioritize_golestan=false",
+    text: "مناقصه‌های مهلت‌دار، از جدیدترین آگهی",
+    recent: true,
+  },
+  tenders: {
+    title: "مناقصه‌های گلستان", icon: MapPin, source: "tenders",
+    text: "آگهی‌های منتشرشده و مهلت‌دار استان گلستان",
+    filters: { province: "گلستان", state: "PUBLISHED" }, sortBy: "proposal_deadline_at",
+  },
+  auctions_golestan: {
+    title: "مزایده‌های گلستان", icon: MapPin, source: "auctions",
+    text: "آگهی‌های منتشرشده و مهلت‌دار استان گلستان",
+    filters: { category: "all", categories: auctionCategories, province: "گلستان", state: "PUBLISHED" },
+    sortBy: "proposal_deadline",
   },
   keywords: {
     title: "آگهی‌های مرتبط با کلیدواژه‌ها", icon: Tags, source: "search",
-    text: "فهرست آگهی‌های مهلت‌دار مرتبط با کلیدواژه‌های تنظیمات", filters: "matched_only=true",
+    text: "آگهی‌های مهلت‌دار مرتبط، از نزدیک‌ترین مهلت",
+    filters: { matched_only: true }, sortBy: "deadline_at",
   },
 };
+
+function exportHref(action, state) {
+  const windowParams = action.recent
+    ? (state?.publication_from && state?.publication_to
+      ? { announcement_from: state.publication_from, announcement_to: state.publication_to }
+      : { recent_hours: 24 })
+    : {};
+  const params = listingQueryParams({
+    status: "active",
+    matched_only: false,
+    prioritize_golestan: false,
+    sort_by: action.recent ? "announcement_at" : action.sortBy,
+    sort_dir: action.recent ? "desc" : "asc",
+    ...action.filters,
+    ...windowParams,
+  });
+  return "/api/" + action.source + "/export.xlsx?" + params.toString();
+}
+
 const key = "setadscope.quickRun";
 const fa = value => Number(value || 0).toLocaleString("fa-IR");
 
@@ -111,11 +140,22 @@ export default function QuickActions({ visible }) {
   }
 
   return <div className="quick-actions">
-    {visible && <section className="dashboard-content"><h1>گزارش‌ها و خروجی‌های آماده</h1>
+    {visible && <section className="dashboard-content"><h1>دسترسی سریع</h1>
       <div className="quick-grid">{Object.entries(actions).map(([kind, item]) =>
-        <button key={kind} className="quick-card" disabled={job && job.kind !== kind} onClick={() => start(kind)}>
-          <item.icon size={42}/><strong>{item.title}</strong><span>{item.text}</span>
-        </button>)}</div></section>}
+        <article key={kind} className="quick-card">
+          <item.icon size={40} aria-hidden="true" />
+          <strong>{item.title}</strong>
+          <span>{item.text}</span>
+          <div className="quick-card__actions">
+            <button type="button" className="button button--primary"
+              disabled={Boolean(job && job.kind !== kind)} onClick={() => start(kind)}>
+              <RefreshCw size={15} aria-hidden="true" />
+              اسکن و خروجی
+            </button>
+            {!item.recent && <ExcelExportButton href={exportHref(item)}
+              label="فقط خروجی اکسل" filename={item.title + ".xlsx"} />}
+          </div>
+        </article>)}</div></section>}
     {mini && action && <button className="quick-mini" onClick={restore}>{action.title} · {fa(state?.overall_progress_percent)}٪</button>}
     <dialog ref={modal} aria-labelledby="quick-title" onCancel={e => { e.preventDefault(); close(); }}>
       <button className="quick-close" disabled={starting.current || stopping} onClick={close}
@@ -124,15 +164,12 @@ export default function QuickActions({ visible }) {
       <button className="quick-close" onClick={() => { modal.current.close(); setMini(true); }} aria-label="کوچک کردن"><Minus size={18}/></button>
       <h2 id="quick-title">{action?.title}</h2>
       <p role="status">{error || (stopping && "در حال توقف عملیات…") || state?.message || "در حال شروع عملیات…"}</p>
-      {state?.reused_sources > 0 && <p>{fa(state.reused_sources)} منبع در ۱۵ دقیقهٔ اخیر به‌روز شده و از دادهٔ ذخیره‌شده استفاده شد.</p>}
       {state?.total_sources > 0 && <><progress max="100" value={state.overall_progress_percent}/><p>{fa(state.completed_sources)} از {fa(state.total_sources)} منبع · {fa(state.overall_progress_percent)}٪</p></>}
       {state?.failed_sources?.map(s => <p key={s.key}>{s.label} · {s.error}</p>)}
       {partial && <p>بعضی منابع ناموفق بودند. فایل موجود ممکن است ناقص باشد.</p>}
       {!stopping && (exportReady || partial) && action &&
         <ExcelExportButton autoStart={exportReady && !exportDone} onComplete={() => { setExportDone(true); sessionStorage.removeItem(key); }}
-          href={"/api/" + action.source + "/export.xlsx?" + action.filters
-            + "&status=active&state=PUBLISHED&sort_by=announcement_at&sort_dir=desc"
-            + (action.source === "search" ? "" : "&matched_only=false")}
+          href={exportHref(action, state)}
           filename={action.title + ".xlsx"} />}
     </dialog>
     </div>;
