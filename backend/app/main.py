@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy import case, String, cast, func, or_, select
 from sqlalchemy.orm import Session
@@ -1690,3 +1690,32 @@ def get_auction_source_view(auction_id: int, db: Session = Depends(get_db)):
             ),
         },
     )
+
+
+
+# Serve the production Vite build when running as a standalone desktop app.
+FRONTEND_DIR = Path(
+    os.getenv(
+        "SETADSCOPE_FRONTEND_DIR",
+        str(Path(__file__).resolve().parents[2] / "frontend_dist"),
+    )
+).expanduser().resolve()
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_frontend(full_path: str):
+    if full_path == "api" or full_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="API endpoint not found")
+    if not FRONTEND_DIR.is_dir():
+        raise HTTPException(status_code=404, detail="Frontend build is not installed")
+
+    requested_path = (FRONTEND_DIR / full_path).resolve()
+    if not requested_path.is_relative_to(FRONTEND_DIR):
+        raise HTTPException(status_code=404, detail="File not found")
+    if requested_path.is_file():
+        return FileResponse(requested_path)
+
+    index_path = FRONTEND_DIR / "index.html"
+    if index_path.is_file():
+        return FileResponse(index_path)
+    raise HTTPException(status_code=404, detail="Frontend entry point not found")
