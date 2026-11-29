@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+from contextlib import asynccontextmanager
 import json
 import os
 import subprocess
@@ -22,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.raw_cleanup import prune_previous_runs
 from app.db.models import Auction, AppSetting, CollectionOperation, IngestionRun, Tender
 from app.services.date_normalization import TEHRAN, parse_filter_bound, persian_timestamp
-from app.db.session import SessionLocal, get_db
+from app.db.session import SessionLocal, get_db, initialize_database
 from app.jobs import latest_run_files
 from app.services.ingestion import RAW_DIR, import_pages
 from app.services.auction_ingestion import (
@@ -42,7 +43,13 @@ from app.tender_jobs import latest_tender_run_files
 from app.tender_api import router as tenders_router
 from app.search_api import router as global_search_router
 
-app = FastAPI(title="SetadScope API", version="0.5.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    initialize_database()
+    yield
+
+
+app = FastAPI(title="SetadScope API", version="0.5.0", lifespan=lifespan)
 app.include_router(global_search_router)
 app.include_router(tenders_router)
 app.include_router(excel_router)

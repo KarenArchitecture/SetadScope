@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.db.models import AppSetting, Auction, Base, CollectionOperation, Tender
+from app.db.session import create_database_engine
+from app.services.auction_ingestion import import_auction_pages
+from app.services.tender_ingestion import import_tender_pages
+
+
+@pytest.fixture
+def sqlite_session(tmp_path):
+    database_path = tmp_path / "setadscope-test.db"
+    engine = create_database_engine(f"sqlite:///{database_path.as_posix()}")
+    Base.metadata.create_all(engine)
+    try:
+        with Session(engine, expire_on_commit=False) as session:
+            yield session
+    finally:
+        engine.dispose()
+
+
+def test_sqlite_schema_json_and_timezone_round_trip(sqlite_session):
+    original = datetime(
+        2026, 11, 30, 12, 30,
+        tzinfo=timezone(timedelta(hours=3, minutes=30)),
+    )
+    auction = Auction(
+        source="setad_main_estate",
+        source_party_id="sqlite-roundtrip-auction",
+        collection_group="executive_agencies",
+        category="movable",
+        title="فروش چوب",
+        proposal_deadline=original,
+        matched_keywords=["چوب"],
+        raw_payload={"nested": {"values": [1, True, "چوب"]}},
+    )
+    tender = Tender(
+        source="setad_tender",
+        source_tender_id="sqlite-roundtrip-tender",
+        title="تأمین چوب",
+        public_notification_at=original,
+        matched_keywords=["چوب"],
+        raw_payload={"nested": {"enabled": True}},
+    )
+    setting = AppSetting(key="sqlite-test", value={"keywords": ["چوب"]})
+    operation = CollectionOperation(
+        scope="sqlite-test",
+        strategy="incremental",
+        started_at=original,
+        status="completed",
+        result={"sources": ["auctions", "tenders"]},
+    )
+    sqlite_session.add_all([auction, tender, setting, operation])
+    sqlite_session.commit()
+    sqlite_session.expire_all()
+
+    stored_auction = sqlite_session.scalar(
+        select(Auction).where(Auction.source_party_id == "sqlite-roundtrip-auction")
+    )
+    stored_tender = sqlite_session.scalar(
+        select(Tender).where(Tender.source_tender_id == "sqlite-roundtrip-tender")
+    )
+    stored_setting = sqlite_session.get(AppSetting, "sqlite-test")
+    stored_operation = sqlite_session.scalar(
+        select(CollectionOperation).where(CollectionOperation.scope == "sqlite-test")
+    )
+
+    expected_utc = original.astimezone(timezone.utc)
+    assert stored_auction.proposal_deadline == expected_utc
+    assert stored_auction.proposal_deadline.tzinfo == timezone.utc
+    assert stored_tender.public_notification_at == expected_utc
+    assert stored_tender.public_notification_at.tzinfo == timezone.utc
+    assert stored_auction.raw_payload["nested"]["values"] == [1, True, "چوب"]
+    assert stored_tender.raw_payload["nested"]["enabled"] is True
+    assert stored_setting.value == {"keywords": ["چوب"]}
+    assert stored_operation.result == {"sources": ["auctions", "tenders"]}
+
+
+def test_sqlite_boolean_and_json_server_defaults_are_native(sqlite_session):
+    sqlite_session.execute(
+        text(
+            "INSERT INTO auctions (source, source_party_id, collection_group, category, raw_payload) "
+            "VALUES ('setad_main_estate', 'sqlite-default-auction', "
+            "'executive_agencies', 'movable', '{}')"
+        )
+    )
+    sqlite_session.execute(
+        text(
+            "INSERT INTO tenders (source, source_tender_id, raw_payload) "
+            "VALUES ('setad_tender', 'sqlite-default-tender', '{}')"
+        )
+    )
+    sqlite_session.commit()
+
+    auction = sqlite_session.scalar(
+        select(Auction).where(Auction.source_party_id == "sqlite-default-auction")
+    )
+    tender = sqlite_session.scalar(
+        select(Tender).where(Tender.source_tender_id == "sqlite-default-tender")
+    )
+    assert auction.has_keyword_match is False
+    assert tender.has_keyword_match is False
+    assert tender.matched_keywords == []
+
+
+def test_auction_and_tender_ingestion_use_sqlite_upserts(sqlite_session, tmp_path):
+    auction_record = {
+        "auctionParty": {
+            "id": 980001,
+            "title": "چوب جنگلی",
+            "itemGroupName": "چوب",
+            "baseTotalPrice": "1250000",
+            "visitCity": {"name": "گرگان", "province": {"name": "گلستان"}},
+            "auction": {
+                "id": 870001,
+                "auctionNo": "SQLITE-A-1",
+                "title": "فروش چوب جنگلی",
+                "fromProposalDate": "1405/09/01 09:00:00",
+                "toProposalDate": "1405/10/01 12:00:00",
+                "fromSiteShowDate": "1405/08/30 09:00:00",
+                "auctioneer": {"name": "سازمان آزمایشی"},
+            },
+        }
+    }
+    auction_path = tmp_path / "auction-page.json"
+    auction_path.write_text(
+        json.dumps({"gridModel": [auction_record]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    tender_record = {
+        "id": 980002,
+        "number": "SQLITE-T-1",
+        "title": "تأمین چوب جنگلی",
+        "typeName": "مناقصه عمومی",
+        "organization": "سازمان آزمایشی",
+        "operationProvinceName": "گلستان",
+        "operationCityName": "گرگان",
+        "publicNotificationDate": "1405/09/01 09:00:00",
+        "documentsDeadlineDate": "1405/09/10 12:00:00",
+        "proposalDeadlineDate": "1405/09/20 12:00:00",
+    }
+    tender_path = tmp_path / "tender-page.json"
+    tender_path.write_text(
+        json.dumps({"gridModel": [tender_record]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    first_auction = import_auction_pages(sqlite_session, [auction_path], "movable")
+    second_auction = import_auction_pages(sqlite_session, [auction_path], "movable")
+    auction_record["auctionParty"]["auction"]["title"] = "فروش چوب جنگلی به‌روزشده"
+    auction_path.write_text(
+        json.dumps({"gridModel": [auction_record]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    changed_auction = import_auction_pages(sqlite_session, [auction_path], "movable")
+
+    first_tender = import_tender_pages(sqlite_session, [tender_path])
+    second_tender = import_tender_pages(sqlite_session, [tender_path])
+    tender_record["title"] = "تأمین چوب جنگلی به‌روزشده"
+    tender_path.write_text(
+        json.dumps({"gridModel": [tender_record]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    changed_tender = import_tender_pages(sqlite_session, [tender_path])
+
+    assert first_auction["changed"] == 1
+    assert second_auction["unchanged"] == 1
+    assert changed_auction["changed"] == 1
+    assert first_tender["changed"] == 1
+    assert second_tender["unchanged"] == 1
+    assert changed_tender["changed"] == 1
+
+    stored_auction = sqlite_session.scalar(
+        select(Auction).where(Auction.source_party_id == "980001")
+    )
+    stored_tender = sqlite_session.scalar(
+        select(Tender).where(Tender.source_tender_id == "980002")
+    )
+    assert stored_auction.title == "فروش چوب جنگلی به‌روزشده"
+    assert stored_tender.title == "تأمین چوب جنگلی به‌روزشده"
+
+
+def test_sqlite_engine_enables_wal_and_busy_timeout(tmp_path):
+    database_path = tmp_path / "pragmas.db"
+    engine = create_database_engine(f"sqlite:///{database_path.as_posix()}")
+    try:
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql("PRAGMA journal_mode").scalar_one().lower() == "wal"
+            assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar_one() == 30000
+            assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+    finally:
+        engine.dispose()
