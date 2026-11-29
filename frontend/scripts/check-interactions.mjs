@@ -20,9 +20,9 @@ const sidebar = read("src/components/Sidebar.jsx");
 // All three listings reuse the same quick filters and clear both on reset.
 const filters = read("src/components/FiltersPanel.jsx");
 const filterState = read("src/hooks/useListingFilters.js");
-assert.match(filters, /checked=\{matchedOnly\}/);
+assert.match(filters, /aria-pressed=\{matchedOnly\}/);
 assert.match(filters, /checked=\{todayOnly\}/);
-assert.match(filters, /فقط آگهی‌های مرتبط/);
+assert.match(filters, /آگهی‌های مرتبط/);
 assert.match(filters, /فقط آگهی‌های امروز/);
 assert.match(filterState, /setMatchedOnly\(false\)/);
 assert.match(filterState, /setTodayOnly\(false\)/);

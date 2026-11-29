@@ -43,6 +43,8 @@ export default function ListingTable({
   const pageKeys = items.map(selectionKey);
   const selectedOnPage = pageKeys.filter((key) => selectedKeys.includes(key)).length;
 
+  const allOnPageSelected = pageKeys.length > 0 && selectedOnPage === pageKeys.length;
+
   useEffect(() => {
     if (pageSelection.current) {
       pageSelection.current.indeterminate = selectedOnPage > 0 && selectedOnPage < pageKeys.length;
@@ -102,10 +104,10 @@ export default function ListingTable({
                 <input
                   ref={pageSelection}
                   type="checkbox"
-                  checked={pageKeys.length > 0 && selectedOnPage === pageKeys.length}
+                  checked={allOnPageSelected}
                   disabled={pageKeys.length === 0}
-                  onChange={() => onTogglePageSelection(pageKeys, selectedOnPage === 0)}
-                  aria-label={selectedOnPage > 0 ? "لغو انتخاب ردیف‌های این صفحه" : "انتخاب همهٔ ردیف‌های این صفحه"}
+                  onChange={() => onTogglePageSelection(pageKeys, !allOnPageSelected)}
+                  aria-label={allOnPageSelected ? "لغو انتخاب ردیف‌های این صفحه" : "انتخاب همهٔ ردیف‌های این صفحه"}
                 />
               </th>}
               {columns.map((column) => {

@@ -345,6 +345,9 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .stat-card__value { color: var(--text-primary); font-size: 25px; }
 .stat-card__hint, .stat-card__archive { color: var(--text-muted); font-size: 11px; }
 .data-panel__header h2, .settings-card__heading h2 { color: var(--text-primary); font-size: 19px; }
+@media (min-width: 721px) {
+  .dashboard-content > .data-panel { margin-inline: calc(-1 * clamp(4px, 1vw, 18px)); }
+}
 .raw-tag { color: var(--accent); background: var(--accent-soft); font-size: 11px; }
 .auction-table { width: 100%; color: var(--text-primary); }
 .auction-table thead { background: var(--surface-soft); }
@@ -653,6 +656,16 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
   font-weight: 600;
   cursor: pointer;
   user-select: none;
+}
+.filters-panel__keyword-toggle {
+  min-height: 40px;
+  padding-inline: 15px;
+  font-size: 13px;
+}
+.filters-panel__keyword-toggle[aria-pressed="false"]:not(:hover) {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .filters-panel__match input {
   width: 17px;

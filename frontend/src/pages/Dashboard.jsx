@@ -1166,9 +1166,7 @@ export default function Dashboard({ kind }) {
     setSelectedRows((current) => {
       const pageKeys = new Set(keys);
       const retained = current.filter((key) => !pageKeys.has(key));
-      return checked
-        ? [...retained, ...keys.filter((key) => !current.includes(key))]
-        : retained;
+      return checked ? [...retained, ...keys] : retained;
     });
   }
 
@@ -1356,6 +1354,11 @@ export default function Dashboard({ kind }) {
           onSort={handleSort}
           headerActions={
             <div className="table-export-actions">
+              {isTender && prioritizeGolestan && (
+                <span className="table-priority-count">
+                  <strong>{formatNumber(result.golestan_count || 0)}</strong> آگهی گلستان در نتایج فعلی
+                </span>
+              )}
               {isTender && (
                 <button
                   type="button"
@@ -1371,12 +1374,6 @@ export default function Dashboard({ kind }) {
                   <span>گلستان در اولویت</span>
                   <strong>{prioritizeGolestan ? "روشن" : "خاموش"}</strong>
                 </button>
-              )}
-              {isTender && prioritizeGolestan && (
-                <span className="table-priority-count">
-                  {formatNumber(result.golestan_count || 0)} آگهی گلستان در
-                  نتایج فعلی
-                </span>
               )}
               {selectedRows.length > 0 && (
                 <>

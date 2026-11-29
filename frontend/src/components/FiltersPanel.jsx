@@ -72,14 +72,14 @@ export default function FiltersPanel({
           </span>
         </button>
         <div className="filters-panel__quick-actions">
-          <label className="filters-panel__match">
-            <input
-              type="checkbox"
-              checked={matchedOnly}
-              onChange={(event) => onMatchedOnlyChange(event.target.checked)}
-            />
-            فقط آگهی‌های مرتبط
-          </label>
+          <button
+            type="button"
+            className="button button--primary filters-panel__keyword-toggle"
+            aria-pressed={matchedOnly}
+            onClick={() => onMatchedOnlyChange(!matchedOnly)}
+          >
+            آگهی‌های مرتبط
+          </button>
           <label className="filters-panel__match">
             <input
               type="checkbox"

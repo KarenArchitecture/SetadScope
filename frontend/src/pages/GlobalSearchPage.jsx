@@ -291,7 +291,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
     setSelectedRows((current) => {
       const pageKeys = new Set(keys);
       const retained = current.filter((key) => !pageKeys.has(key));
-      return checked ? [...retained, ...keys.filter((key) => !current.includes(key))] : retained;
+      return checked ? [...retained, ...keys] : retained;
     });
   }
 
