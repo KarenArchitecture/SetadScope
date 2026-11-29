@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search as SearchIcon } from "lucide-react";
 import ListingTable from "../components/ListingTable";
+import GolestanPriorityToggle from "../components/GolestanPriorityToggle";
 import ExcelExportButton from "../components/ExcelExportButton";
 import FiltersPanel from "../components/FiltersPanel";
 import useListingFilters from "../hooks/useListingFilters";
@@ -63,6 +64,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
   const [searchInput, setSearchInput] = useState(query);
   const [kind, setKind] = useState("all");
   const [sortBy, setSortBy] = useState("announcement_at");
+  const [prioritizeGolestan, setPrioritizeGolestan] = useState(false);
   const [sortDir, setSortDir] = useState("desc");
   const [selectedRows, setSelectedRows] = useState([]);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
@@ -96,6 +98,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
         ...filterParams,
         sortBy,
         sortDir,
+        prioritize_golestan: prioritizeGolestan,
         page: nextPage,
         pageSize,
       });
@@ -111,7 +114,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
     } finally {
       if (requestId === lastRequestId.current) setLoading(false);
     }
-  }, [query, kind, filterParams, sortBy, sortDir, pageSize]);
+  }, [query, kind, filterParams, sortBy, sortDir, pageSize, prioritizeGolestan]);
 
   useEffect(() => {
     loadPage(1);
@@ -273,6 +276,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
     ...filterParams,
     sort_by: sortBy,
     sort_dir: sortDir,
+    prioritize_golestan: prioritizeGolestan,
   });
   const exportHref = "/api/search/export.xlsx?" + exportParams.toString();
   const selectedExportBody = selectedRows.length
@@ -354,6 +358,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
                   <span className="table-selection-count">{formatNumber(selectedRows.length)} ردیف انتخاب شده</span>
                   {hasSelectionOutsidePage && <button type="button" className="table-selection-clear" onClick={() => setSelectedRows([])}>پاک کردن همهٔ انتخاب‌ها</button>}
                 </>}
+                <GolestanPriorityToggle enabled={prioritizeGolestan} onToggle={() => setPrioritizeGolestan((current) => !current)} />
                 <ExcelExportButton
                   href={exportHref}
                   method={selectedExportBody ? "POST" : "GET"}

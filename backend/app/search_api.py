@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from sqlalchemy import func, or_, select, union_all
+from sqlalchemy import case, func, or_, select, union_all
 from sqlalchemy.orm import Session
 
 from app.listing_types import LISTING_TYPES
@@ -146,6 +146,7 @@ def global_search(
     matched_only: bool = False,
     collection_group: Literal["all", "executive_agencies", "amval_tamliki"] = "all",
     sort_by: str = Query("announcement_at"),
+    prioritize_golestan: bool = False,
     sort_dir: Literal["asc", "desc"] = "desc",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -191,8 +192,9 @@ def global_search(
     if sort_by == "category":
         column = func.coalesce(column, rows.c.type_name)
     ordering = column.asc().nulls_last() if sort_dir == "asc" else column.desc().nulls_last()
+    priority = [case((func.trim(rows.c.province).ilike("%گلستان%"), 0), else_=1)] if prioritize_golestan else []
     records = db.execute(
-        base.order_by(ordering, rows.c.record_type.asc(), rows.c.record_id.asc())
+        base.order_by(*priority, ordering, rows.c.record_type.asc(), rows.c.record_id.asc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).mappings().all()
@@ -289,6 +291,7 @@ def export_global_search(
     matched_only: bool = False,
     collection_group: Literal["all", "executive_agencies", "amval_tamliki"] = "all",
     sort_by: str = Query("announcement_at"),
+    prioritize_golestan: bool = False,
     sort_dir: Literal["asc", "desc"] = "desc",
     selected_records: list[str] | None = Body(default=None, embed=True),
     advanced: AdvancedSearchFilters = Depends(),
@@ -330,7 +333,8 @@ def export_global_search(
     if sort_by == "category":
         column = func.coalesce(column, rows.c.type_name)
     ordering = column.asc().nulls_last() if sort_dir == "asc" else column.desc().nulls_last()
-    query = query.order_by(ordering, rows.c.record_type.asc(), rows.c.record_id.asc())
+    priority = [case((func.trim(rows.c.province).ilike("%گلستان%"), 0), else_=1)] if prioritize_golestan else []
+    query = query.order_by(*priority, ordering, rows.c.record_type.asc(), rows.c.record_id.asc())
 
     group_labels = {
         "executive_agencies": "دستگاه‌های اجرایی",

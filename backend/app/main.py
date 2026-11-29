@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import case, String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.raw_cleanup import prune_previous_runs
@@ -1531,6 +1531,7 @@ def get_auctions(
     price_min: Decimal | None = Query(None, ge=0),
     price_max: Decimal | None = Query(None, ge=0),
     sort_by: str = Query("proposal_deadline"),
+    prioritize_golestan: bool = False,
     sort_dir: Literal["asc", "desc"] = "asc",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -1547,8 +1548,9 @@ def get_auctions(
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     column = ORDER_FIELDS[sort_by]
     ordering = column.asc().nulls_last() if sort_dir == "asc" else column.desc().nulls_last()
+    priority = [case((func.trim(Auction.province).ilike("%گلستان%"), 0), else_=1)] if prioritize_golestan else []
     rows = db.scalars(
-        query.order_by(ordering, Auction.id.asc())
+        query.order_by(*priority, ordering, Auction.id.asc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
@@ -1584,6 +1586,7 @@ def export_auctions(
     price_min: Decimal | None = Query(None, ge=0),
     price_max: Decimal | None = Query(None, ge=0),
     sort_by: str = Query("proposal_deadline"),
+    prioritize_golestan: bool = False,
     sort_dir: Literal["asc", "desc"] = "asc",
     selected_ids: list[int] | None = Body(default=None, embed=True),
     progress: ExportProgress | None = Depends(track_excel_export),
@@ -1605,7 +1608,8 @@ def export_auctions(
         query = query.where(ORDER_FIELDS["announcement_at"].between(now - timedelta(hours=recent_hours), now))
     column = ORDER_FIELDS[sort_by]
     ordering = column.asc().nulls_last() if sort_dir == "asc" else column.desc().nulls_last()
-    query = query.order_by(ordering, Auction.id.asc())
+    priority = [case((func.trim(Auction.province).ilike("%گلستان%"), 0), else_=1)] if prioritize_golestan else []
+    query = query.order_by(*priority, ordering, Auction.id.asc())
     headers = [
         "شناسه", "مجموعه", "دسته", "عنوان", "عنوان مورد", "نوع قیمت", "شرح کلی", "کلمات منطبق", "سازمان", "استان", "شهر",
         "تاریخ اعلام در سایت", "شروع پیشنهاد", "مهلت پیشنهاد", "مهلت دریافت اسناد",

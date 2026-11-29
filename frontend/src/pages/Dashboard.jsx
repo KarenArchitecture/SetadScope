@@ -21,6 +21,7 @@ import {
   listingQueryParams,
   auctionBatchOperation,
 } from "../services/api";
+import GolestanPriorityToggle from "../components/GolestanPriorityToggle";
 import ListingTable from "../components/ListingTable";
 import CollectionRunButton from "../components/CollectionRunButton";
 import CollectionWait from "../components/CollectionWait";
@@ -232,6 +233,10 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
         <div>
           <span className="eyebrow">{panelLabel}</span>
           <strong>{statusLabel}</strong>
+          {state.strategy && <span className="eyebrow">
+            روش اجرا: {{ incremental: "فقط آگهی‌های جدید", full: "اسکن کامل",
+              recent: "۲۴ ساعت اخیر", custom: "بازه دلخواه" }[state.strategy]}
+          </span>}
         </div>
         <span className="collection-progress__percent">
           {formatNumber(percent)}٪
@@ -382,11 +387,12 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
           </ul>
         </details>
       )}
-      {state.status === "completed" && state.totals && (
-        <div className="collection-progress__summary">
+      {state.status === "completed" && (
+        <div className="collection-progress__summary" role="status">
           <CheckCircle2 size={16} />
-          {formatNumber(state.totals.fetched)} رکورد بررسی شد؛{" "}
-          {formatNumber(state.totals.stored)} رکورد ذخیره شد.
+          {state.strategy === "incremental" && !state.records_stored
+            ? "به‌روزرسانی موفق بود. آگهی جدیدی برای ذخیره پیدا نشد."
+            : "جمع‌آوری موفق بود. " + formatNumber(state.records_stored ?? state.totals?.stored ?? 0) + " رکورد ذخیره شد."}
         </div>
       )}
     </section>
@@ -665,7 +671,7 @@ export default function Dashboard({ kind }) {
     isTender ? "announcement_at" : "proposal_deadline",
   );
   const [sortDir, setSortDir] = useState(isTender ? "desc" : "asc");
-  const [prioritizeGolestan, setPrioritizeGolestan] = useState(true);
+  const [prioritizeGolestan, setPrioritizeGolestan] = useState(isTender);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -702,7 +708,7 @@ export default function Dashboard({ kind }) {
           ...(!isTender ? auctionScope : {}),
           sortBy,
           sortDir,
-          ...(isTender ? { prioritize_golestan: prioritizeGolestan } : {}),
+          prioritize_golestan: prioritizeGolestan,
           page: nextPage,
           pageSize,
         });
@@ -1161,7 +1167,7 @@ export default function Dashboard({ kind }) {
     ...(!isTender ? auctionScope : {}),
     sort_by: sortBy,
     sort_dir: sortDir,
-    ...(isTender ? { prioritize_golestan: prioritizeGolestan } : {}),
+    prioritize_golestan: prioritizeGolestan,
   });
   const exportHref = "/api/" + apiKind + "/export.xlsx?" + exportParams.toString();
   const selectedExportBody = selectedRows.length
@@ -1392,27 +1398,6 @@ export default function Dashboard({ kind }) {
           onSort={handleSort}
           headerActions={
             <div className="table-export-actions">
-              {isTender && prioritizeGolestan && (
-                <span className="table-priority-count">
-                  <strong>{formatNumber(result.golestan_count || 0)}</strong> آگهی گلستان در نتایج فعلی
-                </span>
-              )}
-              {isTender && (
-                <button
-                  type="button"
-                  className={
-                    "table-priority-toggle" +
-                    (prioritizeGolestan ? " table-priority-toggle--active" : "")
-                  }
-                  aria-pressed={prioritizeGolestan}
-                  title="همهٔ استان‌ها در جدول باقی می‌مانند. این گزینه فقط ترتیب نمایش را تغییر می‌دهد."
-                  onClick={() => setPrioritizeGolestan((current) => !current)}
-                >
-                  <MapPin size={15} aria-hidden="true" />
-                  <span>گلستان در اولویت</span>
-                  <strong>{prioritizeGolestan ? "روشن" : "خاموش"}</strong>
-                </button>
-              )}
               {selectedRows.length > 0 && (
                 <>
                   <span className="table-selection-count">
@@ -1429,6 +1414,7 @@ export default function Dashboard({ kind }) {
                   )}
                 </>
               )}
+              <GolestanPriorityToggle enabled={prioritizeGolestan} onToggle={() => setPrioritizeGolestan((current) => !current)} />
               <ExcelExportButton
                 href={exportHref}
                 method={selectedExportBody ? "POST" : "GET"}
