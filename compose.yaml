@@ -57,7 +57,7 @@ services:
       VITE_HOST: "0.0.0.0"
       API_PROXY_TARGET: "http://api:8000"
     ports:
-      - "127.0.0.1:5173:5173"
+      - "127.0.0.1:15173:5173"
     depends_on:
       api:
         condition: service_healthy
