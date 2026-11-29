@@ -199,25 +199,26 @@ def global_search(
         .limit(page_size)
     ).mappings().all()
 
-    options_rows = _searchable_rows(None, None, None, None, None, "all", False, "all").c
-    source_values = db.scalars(select(options_rows.source).distinct().order_by(options_rows.source)).all()
-    scope = [options_rows.record_type == kind] if kind != "all" else []
+    options_rows = _searchable_rows(None, None, None, None, None, "all", False, "all")
+    options = options_rows.c
+    source_values = db.scalars(select(options.source).distinct().order_by(options.source)).all()
+    scope = [options.record_type == kind] if kind != "all" else []
     province_values = db.scalars(
-        select(options_rows.province).where(*scope, options_rows.province.is_not(None))
-        .distinct().order_by(options_rows.province)
+        select(options.province).where(*scope, options.province.is_not(None))
+        .distinct().order_by(options.province)
     ).all()
     city_rows = db.execute(
-        select(options_rows.province, options_rows.city)
-        .where(*scope, options_rows.province.is_not(None), options_rows.city.is_not(None))
-        .distinct().order_by(options_rows.province, options_rows.city)
+        select(options.province, options.city)
+        .where(*scope, options.province.is_not(None), options.city.is_not(None))
+        .distinct().order_by(options.province, options.city)
     ).all()
     states = db.scalars(
-        select(options_rows.state).where(*scope, options_rows.state.is_not(None))
-        .distinct().order_by(options_rows.state)
+        select(options.state).where(*scope, options.state.is_not(None))
+        .distinct().order_by(options.state)
     ).all()
     types = db.scalars(
-        select(options_rows.type_name).where(*scope, options_rows.type_name.is_not(None))
-        .distinct().order_by(options_rows.type_name)
+        select(options.type_name).where(*scope, options.type_name.is_not(None))
+        .distinct().order_by(options.type_name)
     ).all()
 
     items = []
@@ -242,19 +243,19 @@ def global_search(
         items.append(item)
 
     archive_counts = dict(db.execute(
-        select(options_rows.record_type, func.count()).group_by(options_rows.record_type)
+        select(options.record_type, func.count()).group_by(options.record_type)
     ).all())
     archive_summary = {
         config.count_key: archive_counts.get(key, 0)
         for key, config in LISTING_TYPES.items()
     }
 
-    archive_scope = [] if kind == "all" else [options_rows.record_type == kind]
+    archive_scope = [] if kind == "all" else [options.record_type == kind]
     archive_total, golestan_total, matched_total = db.execute(
         select(
             func.count(),
-            func.count().filter(options_rows.province == "گلستان"),
-            func.count().filter(options_rows.has_keyword_match.is_(True)),
+            func.count().filter(options.province == "گلستان"),
+            func.count().filter(options.has_keyword_match.is_(True)),
         ).select_from(options_rows).where(*archive_scope)
     ).one()
 

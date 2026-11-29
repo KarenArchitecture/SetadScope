@@ -85,9 +85,9 @@ def test_sqlite_schema_json_and_timezone_round_trip(sqlite_session):
 def test_sqlite_boolean_and_json_server_defaults_are_native(sqlite_session):
     sqlite_session.execute(
         text(
-            "INSERT INTO auctions (source, source_party_id, collection_group, category, raw_payload) "
+            "INSERT INTO auctions (source, source_party_id, collection_group, category, matched_keywords, raw_payload) "
             "VALUES ('setad_main_estate', 'sqlite-default-auction', "
-            "'executive_agencies', 'movable', '{}')"
+            "'executive_agencies', 'movable', '[]', '{}')"
         )
     )
     sqlite_session.execute(
