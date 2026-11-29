@@ -6,6 +6,33 @@ function formatNumber(value) {
   return new Intl.NumberFormat("fa-IR").format(value);
 }
 
+function openSetadAuction(item) {
+  if (!item.auction_id) return;
+
+  // Setad opens auction details with this form POST from welcome.action.
+  // A fresh page flow starts at conversation 1, as captured in the HAR.
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = "https://eauc.setadiran.ir/eauc/auctionDetailsViewAction-loadFormPart.action?mainAction_conversation=1";
+  form.target = "_blank";
+  form.hidden = true;
+
+  for (const [name, value] of Object.entries({
+    auctionId: item.auction_id,
+    backActionName: "welcome-home-formPart",
+  })) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = String(value);
+    form.appendChild(input);
+  }
+
+  document.body.appendChild(form);
+  form.submit();
+  form.remove();
+}
+
 export default function ListingTable({
   eyebrow,
   title,
@@ -177,7 +204,14 @@ export default function ListingTable({
                     <button type="button" className="row-action" onClick={() => onDetails(item.id, item)} aria-label="مشاهده جزئیات" title="مشاهده جزئیات">
                       <Eye size={16} aria-hidden="true" />
                     </button>
-                    <button type="button" className="row-action" disabled aria-label="لینک آگهی" title="لینک آگهی">
+                    <button
+                      type="button"
+                      className="row-action"
+                      disabled={!item.auction_id}
+                      onClick={() => openSetadAuction(item)}
+                      aria-label="لینک آگهی در سامانه ستاد"
+                      title={item.auction_id ? "مشاهده آگهی در سامانه ستاد" : "شناسه آگهی منبع موجود نیست"}
+                    >
                       <Link2 size={16} aria-hidden="true" />
                     </button>
                   </div>
