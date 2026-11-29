@@ -1,9 +1,9 @@
-.quick-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr)); gap:16px }
+.quick-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(246px,100%),1fr)); gap:16px }
 .quick-card,.quick-actions dialog { font:inherit; color:var(--text-primary); background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:24px }
-.quick-card { display:grid; grid-template-rows:auto auto 1fr auto; justify-items:center; gap:10px; text-align:center; transition:border-color .22s ease }
+.quick-card { padding-inline:16px; display:grid; grid-template-rows:auto auto 1fr auto; justify-items:center; gap:10px; text-align:center; transition:border-color .22s ease }
 .quick-card svg,.quick-actions progress { color:var(--accent); accent-color:var(--accent) }
 .quick-card:hover,.quick-card:focus-within { border-color:var(--accent) }
-.quick-card span { font-size:12px; color:var(--text-muted) }
+.quick-card > span { font-size:12px; color:var(--text-muted) }
 .quick-actions dialog { margin:auto; width:min(440px,90vw); max-height:80vh; overflow:auto }
 .quick-actions dialog::backdrop { background:#0009 }
 .quick-actions progress { width:100% }
@@ -12,7 +12,39 @@
 
 .quick-confirm-actions { display:flex; flex-wrap:wrap; gap:10px; justify-content:flex-end }
 
-.quick-card__actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px }
+.quick-card__actions {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:start;
+  gap:8px;
+  width:100%;
+}
+.quick-card__actions > button:only-child {
+  grid-column:1 / -1;
+  justify-self:center;
+}
+.quick-card__actions > .excel-export {
+  width:100%;
+  min-width:0;
+  justify-items:stretch;
+}
+.quick-card__actions .button {
+  min-width:0;
+  min-height:40px;
+  padding-inline:7px;
+  justify-content:center;
+  gap:5px;
+  font-size:11px;
+  white-space:nowrap;
+}
+.quick-card__actions .button svg { flex:none; width:14px; }
+.quick-card__actions .button span {
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.quick-card__actions .excel-export__progress-copy { flex-wrap:wrap; }
+
 .quick-card__actions .button--primary svg { color:currentColor }
 @media (prefers-reduced-motion: reduce) {
   .quick-card { transition:none }

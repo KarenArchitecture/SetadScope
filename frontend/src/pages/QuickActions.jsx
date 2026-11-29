@@ -150,10 +150,10 @@ export default function QuickActions({ visible }) {
             <button type="button" className="button button--primary"
               disabled={Boolean(job && job.kind !== kind)} onClick={() => start(kind)}>
               <RefreshCw size={15} aria-hidden="true" />
-              اسکن و خروجی
+              اسکن + اکسل
             </button>
             {!item.recent && <ExcelExportButton href={exportHref(item)}
-              label="فقط خروجی اکسل" filename={item.title + ".xlsx"} />}
+              label="فقط اکسل" filename={item.title + ".xlsx"} />}
           </div>
         </article>)}</div></section>}
     {mini && action && <button className="quick-mini" onClick={restore}>{action.title} · {fa(state?.overall_progress_percent)}٪</button>}
