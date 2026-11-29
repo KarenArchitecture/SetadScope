@@ -43,11 +43,13 @@ const AUCTION_CATEGORIES = [
   { key: "immovable", label: "غیرمنقول" },
   { key: "rental", label: "اجاره" },
   { key: "minor", label: "جزئی" },
-  { key: "clearance", label: "حراج" },
 ];
-const CATEGORY_LABELS = Object.fromEntries(
-  AUCTION_CATEGORIES.map(({ key, label }) => [key, label]),
-);
+const AUCTION_CATEGORY_KEYS = AUCTION_CATEGORIES.map(({ key }) => key);
+const CLEARANCE_CATEGORIES = ["clearance"];
+const CATEGORY_LABELS = {
+  ...Object.fromEntries(AUCTION_CATEGORIES.map(({ key, label }) => [key, label])),
+  clearance: "حراج",
+};
 const GROUP_LABELS = Object.fromEntries(
   AUCTION_GROUPS.map(({ key, label }) => [key, label]),
 );
@@ -207,13 +209,13 @@ function CollectionProgress({ state, kind, onDismiss, onRetry, retrying = false 
       completed_with_errors: "جمع‌آوری با خطا پایان یافت",
       failed: "اجرای ناموفق",
       importing: "در حال ذخیره در پایگاه داده",
-      running: "در حال جمع‌آوری مزایده‌ها",
+      running: kind === "clearance" ? "در حال جمع‌آوری حراج‌ها" : "در حال جمع‌آوری مزایده‌ها",
     }[state.status] || "در حال دریافت از سامانه ستاد");
   const ownerLabel = state.collection_group === "all"
     ? "هر دو مجموعه"
     : GROUP_LABELS[state.collection_group];
   const panelLabel = kind === "tenders" ? "فرآیند مناقصه‌ها"
-    : [state.category === "clearance" ? "فرآیند حراج" : "فرآیند مزایده‌ها", ownerLabel]
+    : [kind === "clearance" ? "فرآیند حراج" : "فرآیند مزایده‌ها", ownerLabel]
         .filter(Boolean).join(" · ");
 
   return (
@@ -374,24 +376,19 @@ function CollectionProgress({ state, kind, onDismiss, onRetry, retrying = false 
 }
 
 function AuctionScopeFilters({
+  isClearance,
   collectionGroup,
   categories,
   onGroupChange,
   onCategoryChange,
 }) {
   const allTypes = categories.length === 0;
-  const hasClearance = allTypes || categories.includes("clearance");
-  const groupLabel =
-    collectionGroup === "all" ? "هر دو مجموعه" : GROUP_LABELS[collectionGroup];
-  const categoryLabel = allTypes
-    ? "همه انواع"
-    : categories.map((key) => CATEGORY_LABELS[key]).join("، ");
 
   return (
     <section className="auction-scope" aria-labelledby="auction-scope-title">
       <h2 className="auction-scope__title" id="auction-scope-title">
         <SlidersHorizontal size={17} aria-hidden="true" />
-        محدودهٔ مزایده‌ها
+        {isClearance ? "محدودهٔ حراج" : "محدودهٔ مزایده‌ها"}
       </h2>
       <div className="auction-scope__row">
         <div className="auction-scope__description">
@@ -418,38 +415,40 @@ function AuctionScopeFilters({
           ))}
         </div>
       </div>
-      <div className="auction-scope__row">
-        <div className="auction-scope__description">
-          <h3 id="auction-scope-category">نوع مزایده</h3>
-          <p id="auction-scope-category-hint">
-            چند نوع را هم‌زمان انتخاب کنید یا «همه» را بزنید.
-          </p>
+      {!isClearance && (
+        <div className="auction-scope__row">
+          <div className="auction-scope__description">
+            <h3 id="auction-scope-category">نوع مزایده</h3>
+            <p id="auction-scope-category-hint">
+              چند نوع را هم‌زمان انتخاب کنید یا «همه» را بزنید.
+            </p>
+          </div>
+          <div
+            className="auction-scope__options"
+            role="group"
+            aria-labelledby="auction-scope-category"
+            aria-describedby="auction-scope-category-hint"
+          >
+            {[{ key: "all", label: "همه" }, ...AUCTION_CATEGORIES].map(
+              ({ key, label }) => {
+                const selected =
+                  key === "all" ? allTypes : categories.includes(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onCategoryChange(key)}
+                  >
+                    {selected && <Check size={13} aria-hidden="true" />}
+                    {label}
+                  </button>
+                );
+              },
+            )}
+          </div>
         </div>
-        <div
-          className="auction-scope__options"
-          role="group"
-          aria-labelledby="auction-scope-category"
-          aria-describedby="auction-scope-category-hint"
-        >
-          {[{ key: "all", label: "همه" }, ...AUCTION_CATEGORIES].map(
-            ({ key, label }) => {
-              const selected =
-                key === "all" ? allTypes : categories.includes(key);
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => onCategoryChange(key)}
-                >
-                  {selected && <Check size={13} aria-hidden="true" />}
-                  {label}
-                </button>
-              );
-            },
-          )}
-        </div>
-      </div>
+      )}
     </section>
   );
 }
@@ -457,6 +456,7 @@ function AuctionScopeFilters({
 export function DetailModal({ record, kind, loading, onClose }) {
   if (!record && !loading) return null;
   const isTender = kind === "tenders";
+  const auctionLabel = record?.category === "clearance" ? "حراج" : "مزایده";
   const fields = record
     ? isTender
       ? [
@@ -502,15 +502,15 @@ export function DetailModal({ record, kind, loading, onClose }) {
               amval_tamliki: "سازمان جمع‌آوری و فروش اموال تملیکی",
             }[record.collection_group] || "—",
           ],
-          ["دسته مزایده", CATEGORY_LABELS[record.category] || "—"],
+          ["دسته " + auctionLabel, CATEGORY_LABELS[record.category] || "—"],
           ["شناسه منبع", record.source_party_id],
-          ["شناسه مزایده", record.auction_id],
+          ["شناسه " + auctionLabel, record.auction_id],
           ["عنوان مورد", record.item_title],
           ["شماره مورد", record.item_reference_no],
           ["نوع مال", record.asset_type],
           ["نوع مبلغ", record.price_type],
           ["مدت اجاره (ماه)", record.rent_duration_months],
-          ["شماره مزایده", record.auction_no],
+          ["شماره " + auctionLabel, record.auction_no],
           ["سازمان برگزارکننده", record.organization],
           ["استان", record.province],
           ["شهر", record.city],
@@ -550,7 +550,7 @@ export function DetailModal({ record, kind, loading, onClose }) {
         <header className="detail-modal__header">
           <div>
             <span className="eyebrow">
-              {isTender ? "جزئیات مناقصه" : "جزئیات مزایده"}
+              {isTender ? "جزئیات مناقصه" : "جزئیات " + auctionLabel}
             </span>
             <h2 id="detail-title">اطلاعات آگهی</h2>
           </div>
@@ -607,12 +607,16 @@ export function DetailModal({ record, kind, loading, onClose }) {
 
 export default function Dashboard({ kind }) {
   const isTender = kind === "tenders";
-  const pageTitle = isTender ? "پایش مناقصه‌ها" : "پایش مزایده‌ها";
+  const isClearance = kind === "clearance";
+  const apiKind = isTender ? "tenders" : "auctions";
+  const pageTitle = isTender ? "پایش مناقصه‌ها" : isClearance ? "پایش حراج‌ها" : "پایش مزایده‌ها";
   const [collectionGroup, setCollectionGroup] = useState("executive_agencies");
   // An empty selection is the «همه» view.
   const [selectedCategories, setSelectedCategories] = useState([]);
-  const auctionCategory =
-    selectedCategories.length === 1 ? selectedCategories[0] : null;
+  const scopedCategories = isClearance
+    ? CLEARANCE_CATEGORIES
+    : selectedCategories.length ? selectedCategories : AUCTION_CATEGORY_KEYS;
+  const auctionCategory = scopedCategories.length === 1 ? scopedCategories[0] : null;
   const selectedCategoryLabel =
     CATEGORY_LABELS[auctionCategory] ||
     (selectedCategories.length ? "انواع انتخاب‌شده" : "همه انواع");
@@ -620,7 +624,7 @@ export default function Dashboard({ kind }) {
   const isAuctionBatch =
     !isTender && (!auctionCategory || effectiveCollectionGroup === "all");
   const collectionCategory = isAuctionBatch ? "all" : auctionCategory;
-  const batchCategories = isAuctionBatch ? selectedCategories : undefined;
+  const batchCategories = isAuctionBatch ? scopedCategories : undefined;
   const collectionLabel = isTender
     ? "مناقصه‌ها"
     : auctionCategory === "clearance"
@@ -639,10 +643,10 @@ export default function Dashboard({ kind }) {
   const auctionScope = useMemo(
     () => ({
       category: "all",
-      categories: selectedCategories,
+      categories: scopedCategories,
       collection_group: effectiveCollectionGroup,
     }),
-    [selectedCategories, effectiveCollectionGroup],
+    [scopedCategories, effectiveCollectionGroup],
   );
   const [result, setResult] = useState({
     items: [],
@@ -1145,7 +1149,7 @@ export default function Dashboard({ kind }) {
     sort_dir: sortDir,
     ...(isTender ? { prioritize_golestan: prioritizeGolestan } : {}),
   });
-  const exportHref = "/api/" + kind + "/export.xlsx?" + exportParams.toString();
+  const exportHref = "/api/" + apiKind + "/export.xlsx?" + exportParams.toString();
   const selectedExportBody = selectedRows.length
     ? { selected_ids: selectedRows.map(Number) }
     : undefined;
@@ -1235,6 +1239,7 @@ export default function Dashboard({ kind }) {
 
         {!isTender && (
           <AuctionScopeFilters
+            isClearance={isClearance}
             collectionGroup={collectionGroup}
             categories={selectedCategories}
             onGroupChange={handleCollectionGroupChange}
@@ -1317,12 +1322,12 @@ export default function Dashboard({ kind }) {
           title={
             isTender
               ? "فهرست مناقصه‌ها"
-              : !selectedCategories.length
-                ? "فهرست همه مزایده‌ها"
-                : auctionCategory === "clearance"
-                  ? collectionGroup === "all"
-                    ? "فهرست حراج‌های دو مجموعه"
-                    : "فهرست حراج " + GROUP_LABELS[collectionGroup]
+              : isClearance
+                ? collectionGroup === "all"
+                  ? "فهرست حراج‌های دو مجموعه"
+                  : "فهرست حراج " + GROUP_LABELS[collectionGroup]
+                : !selectedCategories.length
+                  ? "فهرست همه مزایده‌ها"
                   : "فهرست مزایده‌های " + selectedCategoryLabel
           }
           tag="داده قابل فیلتر"
@@ -1348,7 +1353,9 @@ export default function Dashboard({ kind }) {
           searchPlaceholder={
             isTender
               ? "جست‌وجو در عنوان، شماره، سازمان یا شرح مناقصه..."
-              : "جست‌وجو در عنوان، سازمان، شهر یا شماره مزایده..."
+              : isClearance
+                ? "جست‌وجو در عنوان، سازمان، شهر یا شماره حراج..."
+                : "جست‌وجو در عنوان، سازمان، شهر یا شماره مزایده..."
           }
           error={error}
           onRetry={() => loadPage(page)}
@@ -1404,11 +1411,7 @@ export default function Dashboard({ kind }) {
                     ? "خروجی اکسل انتخاب‌شده‌ها"
                     : "خروجی Excel"
                 }
-                filename={
-                  isTender
-                    ? "setadscope_tenders.xlsx"
-                    : "setadscope_auctions.xlsx"
-                }
+                filename={`setadscope_${kind}.xlsx`}
               />
             </div>
           }

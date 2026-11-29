@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { defaultListing, listingTypes } from "./listingTypes";
+import { dashboardListings, defaultListing } from "./listingTypes";
 import QuickActions from "./pages/QuickActions";
 import Settings from "./pages/Settings";
 import ThemeTransition from "./components/ThemeTransition";
@@ -13,7 +13,7 @@ function resolvePage() {
   if (window.location.pathname.startsWith("/search")) return "search";
   if (window.location.pathname === "/quick") return "quick";
   if (window.location.pathname.startsWith("/settings")) return "settings";
-  return listingTypes.find(({ path }) => window.location.pathname.startsWith(path))?.page ?? defaultListing.page;
+  return dashboardListings.find(({ path }) => window.location.pathname.startsWith(path))?.page ?? defaultListing.page;
 }
 
 function initialTheme() {
@@ -135,7 +135,7 @@ export default function App() {
   }
 
   const onSidebarToggle = () => setSidebarCollapsed((current) => !current);
-  const { Page: ListingPage } = listingTypes.find((listing) => listing.page === page) ?? defaultListing;
+  const { Page: ListingPage } = dashboardListings.find((listing) => listing.page === page) ?? defaultListing;
   const initialQuery = page === "search"
     ? new URLSearchParams(locationSearch).get("q") || ""
     : "";

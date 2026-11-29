@@ -1,4 +1,4 @@
-import { Building2, FileText, Gavel } from "lucide-react";
+import { Building2, FileText, Gavel, Hammer } from "lucide-react";
 import Dashboard, { DetailModal } from "./pages/Dashboard";
 import { getAuctionById, getTenderById } from "./services/api";
 
@@ -15,6 +15,12 @@ export const listingTypes = [
     Details: DetailModal, getDetails: getTenderById, showCollection: false,
     showDocumentsDeadline: true, excludedFilters: ["collection_group", "price_min", "price_max"],
   },
+];
+
+// Clearance shares the auction API record type, but has its own dashboard.
+export const dashboardListings = [
+  ...listingTypes,
+  { page: "clearance", path: "/clearance", title: "حراج", icon: Hammer, Page: Dashboard },
 ];
 
 export const defaultListing = listingTypes[0];

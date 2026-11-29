@@ -2,12 +2,12 @@ import GlobalSearchBar from "./GlobalSearchBar";
 import GlobalCollectionControl from "./GlobalCollectionControl";
 import ThemeToggle from "./ThemeToggle";
 
-import { listingTypes } from "../listingTypes";
+import { dashboardListings } from "../listingTypes";
 
 const PAGE_TITLES = {
-  ...Object.fromEntries(listingTypes.map(({ page, title }) => [page, title])),
+  ...Object.fromEntries(dashboardListings.map(({ page, title }) => [page, title])),
   search: "همه آگهی‌ها",
-  quick: "گزارش‌های آماده",
+  quick: "دسترسی سریع",
   settings: "تنظیمات سایت",
 };
 

@@ -99,7 +99,7 @@ export default function QuickActions({ visible }) {
   }
 
   return <div className="quick-actions">
-    {visible && <section className="dashboard-content"><h1>گزارش‌های آماده</h1>
+    {visible && <section className="dashboard-content"><h1>دسترسی سریع</h1>
       <div className="quick-grid">{Object.entries(actions).map(([kind, item]) =>
         <button key={kind} className="quick-card" disabled={job && job.kind !== kind} onClick={() => start(kind)}>
           <item.icon size={42}/><strong>{item.title}</strong><span>{item.text}</span>
