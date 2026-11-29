@@ -366,9 +366,12 @@ def run_collection_job(
                         )))
                     else:
                         scope = (Auction.collection_group == group, Auction.category == category)
-                        known_auction_ids = set(session.execute(select(
-                            Auction.source, Auction.source_party_id,
-                        ).where(*scope)).tuples())
+                        known_auction_ids = {
+                            (source, party_id)
+                            for source, party_id in session.execute(
+                                select(Auction.source, Auction.source_party_id).where(*scope)
+                            )
+                        }
                 known_ids = known_tender_ids if kind == "tenders" else known_auction_ids
             boundary_config = {"lower": lower.isoformat() if lower else None}
             if known_ids:
