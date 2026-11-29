@@ -1,0 +1,184 @@
+from __future__ import annotations
+
+import html
+import re
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit
+
+import requests
+
+
+EAUC_ORIGIN = "https://eauc.setadiran.ir"
+EAUC_LANDING_URL = f"{EAUC_ORIGIN}/eauc/welcome.action?gateway=setad"
+DETAIL_PATH = "/eauc/auctionDetailsViewAction-loadFormPart.action"
+
+
+class SetadSourceError(RuntimeError):
+    pass
+
+
+class _LandingMetadata(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.conversation: str | None = None
+        self.stylesheets: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = {key.lower(): value for key, value in attrs}
+        if tag.lower() == "input" and values.get("name") == "mainAction_conversation":
+            self.conversation = values.get("value")
+        if tag.lower() == "link" and "stylesheet" in (values.get("rel") or "").lower():
+            href = values.get("href")
+            if href:
+                absolute = urljoin(EAUC_LANDING_URL, href)
+                parsed = urlsplit(absolute)
+                if parsed.scheme == "https" and parsed.netloc == "eauc.setadiran.ir":
+                    self.stylesheets.append(absolute)
+
+
+class _FragmentSanitizer(HTMLParser):
+    """Keep the server-rendered notice markup, while removing executable content."""
+
+    ALLOWED_TAGS = {
+        "a", "b", "blockquote", "br", "button", "caption", "center", "div", "em",
+        "fieldset", "font", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i",
+        "img", "input", "label", "legend", "li", "ol", "option", "p", "pre",
+        "select", "small", "span", "strong", "sub", "sup", "table", "tbody", "td",
+        "textarea", "tfoot", "th", "thead", "tr", "u", "ul",
+    }
+    VOID_TAGS = {"br", "hr", "img", "input"}
+    DROP_CONTENT_TAGS = {"script", "iframe", "object", "embed", "applet"}
+    ALLOWED_ATTRS = {
+        "align", "alt", "aria-label", "border", "cellpadding", "cellspacing", "checked",
+        "class", "colspan", "dir", "disabled", "for", "height", "id", "name", "readonly",
+        "role", "rowspan", "selected", "src", "style", "title", "type", "value", "width",
+    }
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._drop_depth = 0
+        self._replaced_forms = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        if self._drop_depth:
+            if tag in self.DROP_CONTENT_TAGS:
+                self._drop_depth += 1
+            return
+        if tag in self.DROP_CONTENT_TAGS:
+            self._drop_depth = 1
+            return
+        if tag in {"form"}:
+            tag = "div"
+            self._replaced_forms += 1
+        if tag not in self.ALLOWED_TAGS:
+            return
+
+        safe_attrs: list[str] = []
+        attr_values = {key.lower(): value for key, value in attrs}
+        input_type = (attr_values.get("type") or "").lower()
+        for key, value in attrs:
+            key = key.lower()
+            if key not in self.ALLOWED_ATTRS or key.startswith("on") or value is None:
+                continue
+            if key == "src":
+                absolute = urljoin(EAUC_LANDING_URL, value)
+                parsed = urlsplit(absolute)
+                if parsed.scheme != "https" or parsed.netloc != "eauc.setadiran.ir":
+                    continue
+                value = absolute
+            if key == "style" and re.search(r"expression\s*\(|javascript\s*:", value, re.I):
+                continue
+            safe_attrs.append(f' {key}="{html.escape(value, quote=True)}"')
+
+        if tag == "input" and input_type in {"text", "password", "hidden"}:
+            safe_attrs.append(" readonly=\"readonly\"")
+        if tag in {"button", "select"} or (tag == "input" and input_type in {"submit", "button", "checkbox", "radio"}):
+            safe_attrs.append(" disabled=\"disabled\"")
+        self.parts.append(f"<{tag}{''.join(safe_attrs)}>")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+        if tag.lower() not in self.VOID_TAGS:
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if self._drop_depth:
+            if tag in self.DROP_CONTENT_TAGS:
+                self._drop_depth -= 1
+            return
+        if tag == "form" and self._replaced_forms:
+            tag = "div"
+            self._replaced_forms -= 1
+        if tag in self.ALLOWED_TAGS and tag not in self.VOID_TAGS:
+            self.parts.append(f"</{tag}>")
+
+    def handle_data(self, data: str) -> None:
+        if not self._drop_depth:
+            self.parts.append(html.escape(data))
+
+    def handle_entityref(self, name: str) -> None:
+        if not self._drop_depth:
+            self.parts.append(f"&{name};")
+
+    def handle_charref(self, name: str) -> None:
+        if not self._drop_depth:
+            self.parts.append(f"&#{name};")
+
+
+def fetch_notice_view(auction_id: str) -> str:
+    """Replay Setad's welcome-page session bootstrap and its notice-detail POST."""
+    session = requests.Session()
+    session.trust_env = False
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    }
+    try:
+        landing = session.get(EAUC_LANDING_URL, headers=headers, timeout=(10, 30))
+        landing.raise_for_status()
+        metadata = _LandingMetadata()
+        metadata.feed(landing.text)
+        if not metadata.conversation:
+            raise SetadSourceError("شناسه نشست صفحه از سامانه ستاد دریافت نشد.")
+
+        detail_url = f"{EAUC_ORIGIN}{DETAIL_PATH}"
+        response = session.post(
+            detail_url,
+            params={"mainAction_conversation": metadata.conversation},
+            data={"auctionId": auction_id, "backActionName": "welcome-home-formPart"},
+            headers={
+                **headers,
+                "Referer": landing.url,
+                "X-Requested-With": "XMLHttpRequest",
+            },
+            timeout=(10, 30),
+        )
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        raise SetadSourceError("ارتباط با سامانه ستاد برای دریافت جزئیات آگهی برقرار نشد.") from exc
+
+    fragment = response.text
+    if "auctionDetailsViewAction-loadFormPart" not in fragment or "خطا در انجام عملیات مورد نظر" in fragment:
+        raise SetadSourceError("سامانه ستاد جزئیات این آگهی را در نشست فعلی نپذیرفت.")
+
+    sanitizer = _FragmentSanitizer()
+    sanitizer.feed(fragment)
+    stylesheet_tags = "\n".join(
+        f'<link rel="stylesheet" href="{html.escape(href, quote=True)}">'
+        for href in dict.fromkeys(metadata.stylesheets)
+    )
+    return f"""<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="{EAUC_ORIGIN}/eauc/">
+<title>جزئیات آگهی در سامانه ستاد</title>
+{stylesheet_tags}
+<style>body {{ margin: 12px; background: #fff; color: #111; }} form {{ margin: 0; }}</style>
+</head>
+<body>{''.join(sanitizer.parts)}</body>
+</html>"""

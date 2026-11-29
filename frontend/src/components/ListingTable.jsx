@@ -8,29 +8,7 @@ function formatNumber(value) {
 
 function openSetadAuction(item) {
   if (!supportsSetadAuctionDetails(item)) return;
-
-  // Setad opens auction details with this form POST from welcome.action.
-  // A fresh page flow starts at conversation 1, as captured in the HAR.
-  const form = document.createElement("form");
-  form.method = "POST";
-  form.action = "https://eauc.setadiran.ir/eauc/auctionDetailsViewAction-loadFormPart.action?mainAction_conversation=1";
-  form.target = "_blank";
-  form.hidden = true;
-
-  for (const [name, value] of Object.entries({
-    auctionId: item.auction_id,
-    backActionName: "welcome-home-formPart",
-  })) {
-    const input = document.createElement("input");
-    input.type = "hidden";
-    input.name = name;
-    input.value = String(value);
-    form.appendChild(input);
-  }
-
-  document.body.appendChild(form);
-  form.submit();
-  form.remove();
+  window.open(`/api/auctions/${encodeURIComponent(item.id)}/source-view`, "_blank", "noopener,noreferrer");
 }
 
 function supportsSetadAuctionDetails(item) {
