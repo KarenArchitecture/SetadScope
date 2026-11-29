@@ -1154,6 +1154,10 @@ def stop_collection_operation(scope: Scope):
     if scope == "targeted":
         raise HTTPException(422, "دریافت بازه‌ای برای منابع ستاد تأیید نشده است.")
     batch_key = scope if scope in {"global", "full"} else f"section:{scope}"
+    return stop_collection_batch(batch_key)
+
+
+def stop_collection_batch(batch_key: str):
     with collection_lock:
         state = collection_states.get(batch_key)
         if state is None or state.get("status") != "running":
@@ -1341,12 +1345,24 @@ def start_auction_batch(
     background_tasks: BackgroundTasks,
     collection_group: AuctionBatchGroup = "all",
     categories: Annotated[list[AuctionCategory] | None, Query()] = None,
+    strategy: Annotated[Literal["incremental"] | None, Body(embed=True)] = None,
 ):
     sources = auction_batch_sources(collection_group, categories)
     batch_key = auction_batch_key(collection_group, categories)
-    response = reserve_collection_batch(batch_key, initial_auction_batch_state(collection_group, len(sources)))
+    initial = initial_auction_batch_state(collection_group, len(sources))
+    if strategy:
+        initial["strategy"] = strategy
+    response = reserve_collection_batch(batch_key, initial)
     background_tasks.add_task(run_collection_batch, batch_key, sources)
     return response
+
+
+@app.post("/api/collection/auctions/all/stop")
+def stop_auction_batch(
+    collection_group: AuctionBatchGroup = "all",
+    categories: Annotated[list[AuctionCategory] | None, Query()] = None,
+):
+    return stop_collection_batch(auction_batch_key(collection_group, categories))
 
 
 # Clearance is a category available in both owning collections. It defaults

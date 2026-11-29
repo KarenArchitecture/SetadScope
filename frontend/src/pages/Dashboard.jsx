@@ -20,6 +20,7 @@ import {
   getTenderById,
   getTenders,
   listingQueryParams,
+  auctionBatchOperation,
 } from "../services/api";
 import ListingTable from "../components/ListingTable";
 import CollectionRunButton from "../components/CollectionRunButton";
@@ -188,7 +189,7 @@ function StatCard({
   );
 }
 
-function CollectionProgress({ state, kind, onDismiss, onStop, onRetry, retrying = false, stopping = false }) {
+function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry, retrying = false, stopping = false }) {
   if (!state || state.status === "idle") return null;
 
   const isBatch = state.kind === "auction_batch";
@@ -218,7 +219,7 @@ function CollectionProgress({ state, kind, onDismiss, onStop, onRetry, retrying 
     ? "هر دو مجموعه"
     : GROUP_LABELS[state.collection_group];
   const panelLabel = kind === "tenders" ? "فرآیند مناقصه‌ها"
-    : [kind === "clearance" ? "فرآیند حراج" : "فرآیند مزایده‌ها", ownerLabel]
+    : [kind === "clearance" ? "فرآیند حراج" : "فرآیند مزایده‌ها", CATEGORY_LABELS[category], ownerLabel]
         .filter(Boolean).join(" · ");
 
   return (
@@ -399,6 +400,9 @@ function AuctionScopeFilters({
   category,
   onGroupChange,
   onCategoryChange,
+  onRefreshCategory,
+  refreshingCategory,
+  collectionBusy,
 }) {
 
   return (
@@ -440,14 +444,19 @@ function AuctionScopeFilters({
           >
             {[{ key: "all", label: "همه" }, ...AUCTION_CATEGORIES].map(
               ({ key, label }) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={category === key}
-                  onClick={() => onCategoryChange(key)}
-                >
-                  {label}
-                </button>
+                <div className="auction-scope__option" key={key}>
+                  <button type="button" aria-pressed={category === key}
+                    onClick={() => onCategoryChange(key)}>{label}</button>
+                  {key !== "all" && category === key && (
+                    <button type="button" className="auction-scope__refresh"
+                      aria-label={"به‌روزرسانی فقط مزایده‌های " + label}
+                      title={"به‌روزرسانی فقط مزایده‌های " + label}
+                      disabled={refreshingCategory || collectionBusy}
+                      onClick={() => onRefreshCategory(key)}>
+                      <RefreshCw size={14} className={refreshingCategory ? "spin" : ""} />
+                    </button>
+                  )}
+                </div>
               ),
             )}
           </div>
@@ -625,6 +634,7 @@ export default function Dashboard({ kind }) {
   const pageTitle = isTender ? "پایش مناقصه‌ها" : isClearance ? "پایش حراج‌ها" : "پایش مزایده‌ها";
   const [collectionGroup, setCollectionGroup] = useState("executive_agencies");
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const categoryScopeKey = "category:" + collectionGroup + ":" + selectedCategory;
   const auctionCategory = isClearance ? "clearance" : selectedCategory;
   const scopedCategories = useMemo(() => {
     if (auctionCategory === "all") return AUCTION_CATEGORY_KEYS;
@@ -671,6 +681,9 @@ export default function Dashboard({ kind }) {
   const [startingScopes, setStartingScopes] = useState({});
   const collectionState = collectionStatesByScope[collectionScopeKey] || { status: "idle" };
   const collectionStarting = Boolean(startingScopes[collectionScopeKey]);
+  const categoryState = collectionStatesByScope[categoryScopeKey];
+  const refreshingCategory = Boolean(startingScopes[categoryScopeKey]) || ACTIVE_STATES.has(categoryState?.status);
+  const [dismissedCategoryRun, setDismissedCategoryRun] = useState(null);
   const collectionTargets = useRef(new Map());
   const [collectionProgressDismissed, setCollectionProgressDismissed] =
     useState(false);
@@ -742,7 +755,9 @@ export default function Dashboard({ kind }) {
       entry.inFlight = true;
       const version = entry.version;
       try {
-        const nextState = await collectionOperation(entry.target, "status");
+        const nextState = entry.category
+          ? await auctionBatchOperation(entry.group, entry.category, "status")
+          : await collectionOperation(entry.target, "status");
         if (cancelled || version !== entry.version) return;
         const wasActive = ACTIVE_STATES.has(entry.state.status);
         entry.state = nextState;
@@ -761,7 +776,7 @@ export default function Dashboard({ kind }) {
             message,
             { duration: 5500 },
           );
-          if (scopeKey === collectionScopeKey &&
+          if ((scopeKey === collectionScopeKey || entry.category) &&
               (nextState.status !== "failed" || nextState.records_stored > 0)) {
             await loadPage(1);
           }
@@ -781,7 +796,7 @@ export default function Dashboard({ kind }) {
         // Keep started runs tracked off-screen, but never display their state
         // in another scope. Idle scopes only need an initial status lookup.
         if (ACTIVE_STATES.has(entry.state.status) ||
-            (scopeKey === collectionScopeKey && entry.needsRefresh)) {
+            ((scopeKey === collectionScopeKey || entry.category) && entry.needsRefresh)) {
           void poll(scopeKey, entry);
         }
       }
@@ -1110,6 +1125,27 @@ export default function Dashboard({ kind }) {
     }
   }
 
+  async function handleRefreshCategory(category) {
+    if (collectionRunning || collectionStarting || refreshingCategory) return;
+    const key = categoryScopeKey;
+    const entry = {
+      group: collectionGroup, category, label: CATEGORY_LABELS[category],
+      state: { status: "idle" }, version: 0, pendingStart: true,
+    };
+    collectionTargets.current.set(key, entry);
+    setStartingScopes((current) => ({ ...current, [key]: true }));
+    try {
+      entry.state = await auctionBatchOperation(entry.group, category, "run");
+      setCollectionStatesByScope((current) => ({ ...current, [key]: entry.state }));
+      setDismissedCategoryRun(null);
+    } catch (error) {
+      notifyToast("error", error.response?.data?.detail || "به‌روزرسانی این نوع مزایده ناموفق بود.");
+    } finally {
+      entry.pendingStart = false;
+      setStartingScopes((current) => ({ ...current, [key]: false }));
+    }
+  }
+
   async function openDetails(id) {
     setSelectedRecord(null);
     setDetailLoading(true);
@@ -1221,6 +1257,27 @@ export default function Dashboard({ kind }) {
             category={selectedCategory}
             onGroupChange={handleCollectionGroupChange}
             onCategoryChange={handleCategoryChange}
+            onRefreshCategory={handleRefreshCategory}
+            refreshingCategory={refreshingCategory}
+            collectionBusy={collectionRunning || collectionStarting}
+          />
+        )}
+        {!isTender && !isClearance && categoryState &&
+          dismissedCategoryRun !== categoryState.started_at && (
+          <CollectionProgress
+            state={categoryState}
+            kind={kind}
+            category={selectedCategory}
+            stopping={categoryState.stop_requested}
+            onStop={async () => {
+              try {
+                const nextState = await auctionBatchOperation(collectionGroup, selectedCategory, "stop");
+                setCollectionStatesByScope((current) => ({ ...current, [categoryScopeKey]: nextState }));
+              } catch (error) {
+                notifyToast("error", error.response?.data?.detail || "توقف جمع‌آوری ناموفق بود.");
+              }
+            }}
+            onDismiss={() => setDismissedCategoryRun(categoryState.started_at)}
           />
         )}
         {!isCollectionProgressDismissed && (
