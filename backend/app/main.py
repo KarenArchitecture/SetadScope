@@ -331,6 +331,7 @@ def run_collection_job(
     try:
         project_root = Path(__file__).resolve().parents[2]
         env = os.environ.copy()
+        env.pop("SETADSCOPE_SCAN_BOUNDARY", None)
         python_paths = [
             str(project_root / "backend"),
             str(project_root / "src"),
@@ -351,19 +352,31 @@ def run_collection_job(
         raw_dir = None
         date_filter = None
         known_auction_ids = None
+        known_tender_ids = None
         if strategy in {"incremental", "recent", "custom"}:
             lower = datetime.fromisoformat(operation["publication_from"]) if operation.get("publication_from") else None
             upper = datetime.fromisoformat(operation["publication_to"]) if operation.get("publication_to") else None
+            anchor = None
             if strategy == "incremental":
                 with SessionLocal() as session:
                     if kind == "tenders":
-                        lower = session.scalar(select(func.max(Tender.public_notification_at)).where(
+                        anchor = session.scalar(select(Tender.source_tender_id).where(
                             Tender.source == TENDER_SOURCE,
-                        ))
+                        ).order_by(Tender.public_notification_at.desc().nulls_last(), Tender.id).limit(1))
+                        known_tender_ids = set(session.scalars(select(Tender.source_tender_id).where(
+                            Tender.source == TENDER_SOURCE,
+                        )))
                     else:
+                        scope = (Auction.collection_group == group, Auction.category == category)
+                        anchor = session.scalar(select(Auction.source_party_id).where(*scope).order_by(
+                            ORDER_FIELDS["announcement_at"].desc().nulls_last(), Auction.id,
+                        ).limit(1))
                         known_auction_ids = set(session.execute(select(
                             Auction.source, Auction.source_party_id,
-                        ).where(Auction.collection_group == group, Auction.category == category)).tuples())
+                        ).where(*scope)).tuples())
+            env["SETADSCOPE_SCAN_BOUNDARY"] = json.dumps({
+                "anchor": anchor, "lower": lower.isoformat() if lower else None,
+            })
 
             def publication_matches(value):
                 if lower is None and upper is None:
@@ -376,8 +389,6 @@ def run_collection_job(
 
             date_filter = publication_matches
 
-            # The source adapters do not guarantee publication order across pages.
-            # Read through the available pages and filter before upserting.
             base_dir = TENDER_RAW_DIR if kind == "tenders" else category_raw_dir(group, category)
             raw_dir = base_dir / "updates"
             collector_args.extend(["--raw-dir", str(raw_dir)])
@@ -504,14 +515,17 @@ def run_collection_job(
         import_options = {"publication_filter": date_filter} if date_filter is not None else {}
         with SessionLocal() as session:
             if kind == "tenders":
+                if known_tender_ids is not None:
+                    import_options["known_tender_ids"] = known_tender_ids
                 totals = import_tender_pages(session, files, progress_callback=report_import_progress, **import_options)
             else:
+                if known_auction_ids is not None:
+                    import_options["known_auction_ids"] = known_auction_ids
                 totals = import_auction_pages(
                     session, files, category,
                     progress_callback=report_import_progress,
                     collection_group=group,
                     incomplete_reason=reason if incomplete else None,
-                    known_auction_ids=known_auction_ids,
                     **import_options,
                 )
 
@@ -521,7 +535,7 @@ def run_collection_job(
             logging.getLogger(__name__).exception("Raw cleanup failed for %s", state_key)
 
         records_fetched = int(totals.get("fetched", 0))
-        records_stored = int(totals.get("stored", 0))
+        records_stored = int(totals.get("changed", totals.get("stored", 0)))
         records_skipped = max(records_fetched - records_stored, 0)
         update_collection_state(
             state_key,
@@ -545,6 +559,7 @@ def run_collection_job(
                 key: fetch_state[key]
                 for key in ("current_page", "total_pages", "pages_completed")
             } if incomplete else {}),
+            pages_read=fetch_state.get("pages_completed", 0),
             records_fetched=records_fetched,
             records_stored=records_stored,
             records_skipped=records_skipped,
@@ -729,6 +744,7 @@ def run_batch_sources(batch_key: str, sources: tuple[dict, ...]) -> None:
                 "records_fetched": batch_state.get("records_fetched", 0) + result["fetched"],
                 "records_processed": batch_state.get("records_processed", 0) + result["processed"],
                 "records_stored": batch_state.get("records_stored", 0) + result["stored"],
+                "pages_read": batch_state.get("pages_read", 0) + source_state.get("pages_read", 0),
                 "completed_sources": completed_sources,
                 "successful_sources": successful_sources,
                 "failed_sources": failed_sources,

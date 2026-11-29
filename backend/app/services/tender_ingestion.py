@@ -81,7 +81,7 @@ def project_tender_record(record: dict[str, Any], keywords: tuple[str, ...] | No
     }, "ready"
 
 
-def import_tender_pages(db: Session, paths: list[Path], progress_callback=None, *, publication_filter=None) -> dict[str, int]:
+def import_tender_pages(db: Session, paths: list[Path], progress_callback=None, *, publication_filter=None, known_tender_ids: set[str] | None = None) -> dict[str, int]:
     """Import tender pages and persist a scoped history record for the run."""
     totals = {
         "fetched": 0,
@@ -120,6 +120,12 @@ def import_tender_pages(db: Session, paths: list[Path], progress_callback=None, 
 
                 if publication_filter is not None and not publication_filter(item["public_notification_at"]):
                     continue
+                if known_tender_ids is not None:
+                    identity = item["source_tender_id"]
+                    if identity in known_tender_ids:
+                        continue
+                    known_tender_ids.add(identity)
+
                 if item["has_keyword_match"]:
                     totals["matched"] += 1
 

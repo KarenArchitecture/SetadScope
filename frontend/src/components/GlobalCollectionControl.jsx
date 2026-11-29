@@ -180,9 +180,6 @@ export default function GlobalCollectionControl({ apiOnline }) {
             <p className="global-collection-control__message">
               {formatNumber((state.records_fetched || 0) +
                 (isRunning ? state.current_records_fetched || 0 : 0))} رکورد دریافت‌شده
-              {" · "}
-              {formatNumber((state.records_processed || 0) +
-                (isRunning ? state.current_records_processed || 0 : 0))} رکورد پردازش‌شده
             </p>
 
             <div className="global-collection-control__status-footer">
@@ -247,7 +244,8 @@ export default function GlobalCollectionControl({ apiOnline }) {
             {!isRunning && state.status === "completed" && (
               <div className="global-collection-control__success">
                 <CheckCircle2 size={15} />
-                {formatNumber(state.successful_sources)} منبع با موفقیت به‌روزرسانی شد.
+                {formatNumber(state.records_stored || 0)} آگهی اضافه یا به‌روزرسانی شد
+                {state.pages_read != null && " · " + formatNumber(state.pages_read) + " صفحه خوانده شد"}
               </div>
             )}
           </section>

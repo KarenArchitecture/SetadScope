@@ -222,6 +222,24 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
     : [kind === "clearance" ? "فرآیند حراج" : "فرآیند مزایده‌ها", CATEGORY_LABELS[category], ownerLabel]
         .filter(Boolean).join(" · ");
 
+  if (state.status === "completed") {
+    const stored = state.records_stored ?? state.totals?.stored ?? 0;
+    return (
+      <section className="collection-progress">
+        <div className="collection-progress__summary" role="status">
+          <CheckCircle2 size={16} />
+          {panelLabel} · {state.strategy === "incremental"
+            ? (stored ? formatNumber(stored) + " آگهی جدید ذخیره شد" : "آگهی جدیدی پیدا نشد")
+            : formatNumber(stored) + " آگهی اضافه یا به‌روزرسانی شد"}
+          {state.pages_read != null && " · " + formatNumber(state.pages_read) + " صفحه خوانده شد"}
+        </div>
+        <button type="button" className="collection-progress__dismiss" aria-label="بستن وضعیت جمع‌آوری" onClick={onDismiss}>
+          <X size={14} />
+        </button>
+      </section>
+    );
+  }
+
   return (
     <section
       className={
@@ -330,10 +348,6 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
               <strong>{formatNumber((state.records_fetched || 0) +
                 (active ? state.current_records_fetched || 0 : 0))}</strong> رکورد دریافت‌شده
             </span>
-            <span>
-              <strong>{formatNumber((state.records_processed || 0) +
-                (active ? state.current_records_processed || 0 : 0))}</strong> رکورد پردازش‌شده
-            </span>
             {active && state.current_source_key && (
               <>
                 <span>
@@ -386,14 +400,6 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
             ))}
           </ul>
         </details>
-      )}
-      {state.status === "completed" && (
-        <div className="collection-progress__summary" role="status">
-          <CheckCircle2 size={16} />
-          {state.strategy === "incremental" && !state.records_stored
-            ? "به‌روزرسانی موفق بود. آگهی جدیدی برای ذخیره پیدا نشد."
-            : "جمع‌آوری موفق بود. " + formatNumber(state.records_stored ?? state.totals?.stored ?? 0) + " رکورد ذخیره شد."}
-        </div>
       )}
     </section>
   );

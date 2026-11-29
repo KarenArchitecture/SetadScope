@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .scan_boundary import ScanBoundary, requested_publication_order
+
 import argparse
 import json
 import math
@@ -139,8 +141,8 @@ def page_params(token: str, page: int, rows: int, now_ms: int | None = None) -> 
         "nd": stamp,
         "rows": rows,
         "page": page,
-        "sidx": "",
-        "sord": "asc",
+        "sidx": requested_publication_order("publicNotificationDate") or "",
+        "sord": "desc" if requested_publication_order("publicNotificationDate") else "asc",
         "_": stamp,
     }
 
@@ -303,6 +305,7 @@ def main() -> int:
     try:
         session, token, landing_url = create_session(args.landing_url)
         page = args.start_page
+        boundary = ScanBoundary()
         while target_end_page is None or page <= target_end_page:
             payload, token = fetch_page(
                 session,
@@ -357,6 +360,10 @@ def main() -> int:
                 flush=True,
             )
 
+            if boundary.anchor is not None or boundary.lower is not None:
+                from app.services.tender_ingestion import project_tender_record
+                if boundary.reached(items, project_tender_record):
+                    break
             if page < target_end_page and args.delay:
                 time.sleep(args.delay)
             page += 1

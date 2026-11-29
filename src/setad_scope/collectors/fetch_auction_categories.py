@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import requests
 
+from .scan_boundary import ScanBoundary, requested_publication_order
 from .auction_sources.parsers import extract_rows, page_totals as adapter_page_totals, reported_page
 from .auction_sources.registry import (
     ALL_CATEGORIES,
@@ -82,18 +83,21 @@ def request_details(
     params = dict(source.fixed_params)
     if source.adapter == "centralboard":
         sort = params.pop("sort", None)
+        if requested_publication_order("insertDate"):
+            sort = "insertDate,desc"
         params.update({"pageNumber": page, "pageSize": rows})
         if sort is not None:
             params["sort"] = sort
     else:
         stamp = int(time.time() * 1000)
+        field = requested_publication_order("auction.fromSiteShowDate" if category != "minor" else "fromSiteShowDate")
         params.update({
             "_search": "false",
             "nd": stamp,
             "rows": rows,
             "page": page,
-            "sidx": "",
-            "sord": "asc",
+            "sidx": field or "",
+            "sord": "desc" if field else "asc",
             "_": stamp,
         })
     return url, params
@@ -577,6 +581,8 @@ def _collect_centralboard(
                 f"start_page {effective_start} exceeds the last page {final_source_page}"
             )
 
+        boundary = ScanBoundary()
+        stopped_at_boundary = False
         for page in range(effective_start, last + 1):
             if page == effective_start and first_payload is not None:
                 payload = first_payload
@@ -635,6 +641,11 @@ def _collect_centralboard(
                 resume_records_saved=0,
                 message=f"دریافت {completed} از {last - start_page + 1} صفحه {group}/{category}",
             )
+            if boundary.anchor is not None or boundary.lower is not None:
+                from app.services.auction_ingestion import project_auction
+                if boundary.reached(items, lambda row: project_auction(row, category, collection_group=group)):
+                    stopped_at_boundary = True
+                    break
             if page < last and delay:
                 time.sleep(delay)
 
@@ -653,6 +664,7 @@ def _collect_centralboard(
             "rows_saved": total_fetched,
             "pages": page_summaries,
             "complete_source": complete_source,
+            "stopped_at_boundary": stopped_at_boundary,
             "source_page_base": 0,
             "resumed": resumed,
         }
@@ -660,7 +672,7 @@ def _collect_centralboard(
             json.dumps(summary, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-        if complete_source:
+        if complete_source or stopped_at_boundary:
             checkpoint_path.unlink(missing_ok=True)
         else:
             checkpoint.update({
@@ -808,6 +820,8 @@ def collect(
         raise ValueError(f"start_page {start_page} exceeds the last page {final_source_page}")
 
     try:
+        boundary = ScanBoundary()
+        stopped_at_boundary = False
         for page in range(effective_start, last + 1):
             payload = first if page == effective_start else _fetch_for_group(
                 active_session, category, page, rows, group
@@ -842,6 +856,11 @@ def collect(
                 progress_percent=int(85 * completed / expected),
                 message=f"دریافت {completed} از {expected} صفحه {group}/{category}",
             )
+            if boundary.anchor is not None or boundary.lower is not None:
+                from app.services.auction_ingestion import project_auction
+                if boundary.reached(items, lambda row: project_auction(row, category, collection_group=group)):
+                    stopped_at_boundary = True
+                    break
             if page < last and delay:
                 time.sleep(delay)
         summary = {
@@ -853,7 +872,8 @@ def collect(
             "total_records_reported": total_records,
             "rows_saved": total_fetched,
             "pages": page_summaries,
-            "complete_source": start_page == 0 and last == final_source_page,
+            "complete_source": not stopped_at_boundary and start_page == 0 and last == final_source_page,
+            "stopped_at_boundary": stopped_at_boundary,
             "source_page_base": final_source_page - total_pages + 1,
         }
         summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
