@@ -197,3 +197,40 @@ def test_sqlite_engine_enables_wal_and_busy_timeout(tmp_path):
             assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
     finally:
         engine.dispose()
+
+
+
+def test_sqlite_database_bootstrap_creates_runtime_schema(tmp_path, monkeypatch):
+    from sqlalchemy import inspect
+    from app.db import session as database_session
+
+    database_path = tmp_path / "bootstrap.db"
+    engine = create_database_engine(f"sqlite:///{database_path.as_posix()}")
+    monkeypatch.setattr(database_session, "DATABASE_BACKEND", "sqlite")
+    monkeypatch.setattr(database_session, "engine", engine)
+    try:
+        database_session.initialize_database()
+        tables = set(inspect(engine).get_table_names())
+        assert {
+            "auctions",
+            "tenders",
+            "ingestion_runs",
+            "app_settings",
+            "collection_operations",
+        }.issubset(tables)
+    finally:
+        engine.dispose()
+
+
+def test_sqlite_url_uses_portable_data_directory(tmp_path, monkeypatch):
+    from sqlalchemy.engine import make_url
+    from app.db.session import resolve_database_url
+
+    monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("SETADSCOPE_DB_BACKEND", "sqlite")
+    monkeypatch.setenv("SETADSCOPE_DATA_DIR", str(tmp_path))
+
+    resolved = make_url(resolve_database_url())
+    assert resolved.get_backend_name() == "sqlite"
+    assert resolved.database == (tmp_path / "setadscope.db").as_posix()
+    assert (tmp_path / "setadscope.db").parent.is_dir()
