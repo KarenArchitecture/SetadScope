@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search as SearchIcon } from "lucide-react";
+import ListingStats from "../components/ListingStats";
 import ListingTable from "../components/ListingTable";
 import ExcelExportButton from "../components/ExcelExportButton";
 import FiltersPanel from "../components/FiltersPanel";
@@ -268,7 +269,6 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
   }
 
   const summary = result.summary || { all: 0, auctions: 0, tenders: 0 };
-  const archiveSummary = result.archive_summary || { all: 0, auctions: 0, tenders: 0 };
   const exportParams = listingQueryParams({
     search: query,
     kind,
@@ -310,11 +310,6 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
                   : "جدیدترین آگهی‌های ثبت‌شده در همه منابع"}
               </p>
             </div>
-            <div className="global-search-total">
-              <strong>{formatNumber(archiveSummary.all)}</strong>
-              <span>رکورد در کل آرشیو</span>
-              <small>نتیجه در نمای فعلی: {formatNumber(result.total)}</small>
-            </div>
           </section>
 
           <section className="global-search-tabs" aria-label="نوع معامله">
@@ -327,6 +322,8 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
               </button>
             ))}
           </section>
+
+          <ListingStats total={result.total} archive={result.archive_stats} />
 
           <ListingTable
             eyebrow="پایگاه یکپارچه معاملات"

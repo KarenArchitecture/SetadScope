@@ -145,7 +145,7 @@ export async function collectionOperation(scope, action, options) {
 }
 
 export async function auctionBatchOperation(collectionGroup, category, action) {
-  const params = { collection_group: collectionGroup, categories: category };
+  const params = listingQueryParams({ collection_group: collectionGroup, categories: category });
   const url = "/api/collection/auctions/all/" + action;
   const response = action === "status"
     ? await api.get(url, { params })

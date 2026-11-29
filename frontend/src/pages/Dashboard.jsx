@@ -21,6 +21,7 @@ import {
   listingQueryParams,
   auctionBatchOperation,
 } from "../services/api";
+import ListingStats from "../components/ListingStats";
 import ListingTable from "../components/ListingTable";
 import CollectionRunButton from "../components/CollectionRunButton";
 import CollectionWait from "../components/CollectionWait";
@@ -53,6 +54,7 @@ const GROUP_LABELS = {
   ...Object.fromEntries(AUCTION_GROUPS.map(({ key, label }) => [key, label])),
   shared: "مشترک",
 };
+const dismissedRuns = new Map();
 const ACTIVE_STATES = new Set(["collecting", "importing", "running"]);
 function displayState(value) {
   return value === "PUBLISHED" ? "منتشر شده" : value || "نامشخص";
@@ -153,39 +155,6 @@ function remainingTime(value) {
     return formatNumber(days) + " روز و " + formatNumber(hours) + " ساعت";
   const minutes = Math.max(1, Math.floor((difference % 3600000) / 60000));
   return formatNumber(hours) + " ساعت و " + formatNumber(minutes) + " دقیقه";
-}
-
-function StatCard({
-  icon: Icon,
-  label,
-  value,
-  hint,
-  archiveValue,
-  pageLabel = "در صفحه جاری",
-  tone = "blue",
-  prioritizeFilteredCount = false,
-}) {
-  const archiveCount = archiveValue === undefined ? value : archiveValue;
-  const primaryCount = prioritizeFilteredCount ? value : archiveCount;
-  const secondaryCount = prioritizeFilteredCount ? archiveCount : value;
-
-  return (
-    <article className="stat-card">
-      <div className={"stat-card__icon stat-card__icon--" + tone}>
-        <Icon size={19} />
-      </div>
-      <div className="stat-card__content">
-        <span className="stat-card__label">{label}</span>
-        <strong className="stat-card__value">
-          {formatNumber(primaryCount)}
-        </strong>
-        <span className="stat-card__page-count">
-          {pageLabel}: {formatNumber(secondaryCount)}
-        </span>
-        <span className="stat-card__hint">{hint}</span>
-      </div>
-    </article>
-  );
 }
 
 function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry, retrying = false, stopping = false }) {
@@ -431,14 +400,18 @@ function AuctionScopeFilters({
           aria-labelledby="auction-scope-group"
         >
           {AUCTION_GROUPS.map(({ key, label }) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={collectionGroup === key}
-              onClick={() => onGroupChange(key)}
-            >
-              {label}
-            </button>
+            <div className="auction-scope__option" key={key} data-refresh={collectionGroup === key}>
+              <button type="button" aria-pressed={collectionGroup === key}
+                onClick={() => onGroupChange(key)}>{label}</button>
+              {collectionGroup === key && (
+                <button type="button" className="auction-scope__refresh"
+                  aria-label={"به‌روزرسانی مجموعه: " + label}
+                  disabled={refreshingCategory || collectionBusy}
+                  onClick={() => onRefreshCategory("group")}>
+                  <RefreshCw size={14} />
+                </button>
+              )}
+            </div>
           ))}
         </div>
       </div>
@@ -454,10 +427,10 @@ function AuctionScopeFilters({
           >
             {[{ key: "all", label: "همه" }, ...AUCTION_CATEGORIES].map(
               ({ key, label }) => (
-                <div className="auction-scope__option" key={key} data-refresh={key !== "all" && category === key}>
+                <div className="auction-scope__option" key={key} data-refresh={category === key}>
                   <button type="button" aria-pressed={category === key}
                     onClick={() => onCategoryChange(key)}>{label}</button>
-                  {key !== "all" && category === key && (
+                  {category === key && (
                     <button type="button" className="auction-scope__refresh"
                       aria-label={"به‌روزرسانی فقط مزایده‌های " + label}
                       title={"به‌روزرسانی فقط مزایده‌های " + label}
@@ -644,7 +617,8 @@ export default function Dashboard({ kind }) {
   const pageTitle = isTender ? "پایش مناقصه‌ها" : isClearance ? "پایش حراج‌ها" : "پایش مزایده‌ها";
   const [collectionGroup, setCollectionGroup] = useState("executive_agencies");
   const [selectedCategory, setSelectedCategory] = useState("all");
-  const categoryScopeKey = "category:" + collectionGroup + ":" + selectedCategory;
+  const [refreshTarget, setRefreshTarget] = useState(null);
+  const categoryScopeKey = refreshTarget?.key;
   const auctionCategory = isClearance ? "clearance" : selectedCategory;
   const scopedCategories = useMemo(() => {
     if (auctionCategory === "all") return AUCTION_CATEGORY_KEYS;
@@ -697,7 +671,6 @@ export default function Dashboard({ kind }) {
   const collectionTargets = useRef(new Map());
   const [collectionProgressDismissed, setCollectionProgressDismissed] =
     useState(false);
-  const dismissedCollectionRuns = useRef(new Set());
   const lastRequestId = useRef(0);
 
   const loadPage = useCallback(
@@ -820,11 +793,6 @@ export default function Dashboard({ kind }) {
     };
   }, [collectionScopeKey, collectionLabel, loadPage]);
 
-  const fourthStat = isTender
-    ? new Set(result.items.map((item) => item.type_name).filter(Boolean)).size
-    : auctionCategory === "clearance"
-      ? result.items.filter((item) => item.has_keyword_match).length
-      : result.items.filter((item) => item.state === "PUBLISHED").length;
   const archiveStats = result.archive_stats || {};
   const collectionRunning = ACTIVE_STATES.has(collectionState.status);
   const collectionRunKey =
@@ -832,7 +800,7 @@ export default function Dashboard({ kind }) {
   const isCollectionProgressDismissed =
     collectionProgressDismissed ||
     Boolean(
-      collectionRunKey && dismissedCollectionRuns.current.has(collectionRunKey),
+      collectionRunKey && dismissedRuns.get(collectionScopeKey) === collectionRunKey,
     );
 
   const columns = useMemo(() => {
@@ -1131,15 +1099,19 @@ export default function Dashboard({ kind }) {
 
   async function handleRefreshCategory(category) {
     if (collectionRunning || collectionStarting || refreshingCategory) return;
-    const key = categoryScopeKey;
+    const categories = isClearance ? CLEARANCE_CATEGORIES
+      : category === "group" || category === "all" ? AUCTION_CATEGORY_KEYS : [category];
+    const key = "category:" + collectionGroup + ":" + categories.join(",");
+    if (collectionTargets.current.get(key)?.pendingStart) return;
     const entry = {
-      group: collectionGroup, category, label: CATEGORY_LABELS[category],
+      group: collectionGroup, category: categories, label: CATEGORY_LABELS[category] || collectionLabel,
       state: { status: "idle" }, version: 0, pendingStart: true,
     };
+    setRefreshTarget({ key, group: entry.group, categories, category });
     collectionTargets.current.set(key, entry);
     setStartingScopes((current) => ({ ...current, [key]: true }));
     try {
-      entry.state = await auctionBatchOperation(entry.group, category, "run");
+      entry.state = await auctionBatchOperation(entry.group, categories, "run");
       setCollectionStatesByScope((current) => ({ ...current, [key]: entry.state }));
       setDismissedCategoryRun(null);
     } catch (error) {
@@ -1266,16 +1238,16 @@ export default function Dashboard({ kind }) {
             collectionBusy={collectionRunning || collectionStarting}
           />
         )}
-        {!isTender && !isClearance && categoryState &&
+        {!isTender && categoryState &&
           dismissedCategoryRun !== categoryState.started_at && (
           <CollectionProgress
             state={categoryState}
             kind={kind}
-            category={selectedCategory}
+            category={refreshTarget.category}
             stopping={categoryState.stop_requested}
             onStop={async () => {
               try {
-                const nextState = await auctionBatchOperation(collectionGroup, selectedCategory, "stop");
+                const nextState = await auctionBatchOperation(refreshTarget.group, refreshTarget.categories, "stop");
                 setCollectionStatesByScope((current) => ({ ...current, [categoryScopeKey]: nextState }));
               } catch (error) {
                 notifyToast("error", error.response?.data?.detail || "توقف جمع‌آوری ناموفق بود.");
@@ -1301,61 +1273,13 @@ export default function Dashboard({ kind }) {
             retrying={collectionStarting}
             onDismiss={() => {
               if (collectionRunKey)
-                dismissedCollectionRuns.current.add(collectionRunKey);
+                dismissedRuns.set(collectionScopeKey, collectionRunKey);
               setCollectionProgressDismissed(true);
             }}
           />
         )}
 
-        <section className="stats-grid">
-          <StatCard
-            icon={isTender ? FileText : Gavel}
-            label="نتایج با فیلتر فعلی"
-            value={result.total}
-            pageLabel="تعداد داده‌ها در کل آرشیو منتخب"
-            prioritizeFilteredCount
-            hint={
-              isTender
-                ? "مجموع تمام مناقصه‌های ذخیره‌شده"
-                : "مجموع آگهی‌های ذخیره‌شده در دسته و مجموعه انتخاب‌شده"
-            }
-            archiveValue={archiveStats.total}
-          />
-          <StatCard
-            icon={MapPin}
-            label="آگهی‌های استان"
-            value={result.items.filter((item) => item.province === "گلستان").length}
-            hint="آگهی‌های استان گلستان در آرشیو منتخب"
-            archiveValue={archiveStats.golestan_total ?? 0}
-            tone="violet"
-          />
-          <StatCard
-            icon={CheckCircle2}
-            label={
-              isTender
-                ? "نوع فراخوان در کل آرشیو"
-                : auctionCategory === "clearance"
-                  ? "آگهی مرتبط در کل آرشیو"
-                  : "آگهی منتشرشده در کل آرشیو"
-            }
-            value={fourthStat}
-            hint={
-              isTender
-                ? "تعداد انواع فراخوان متمایز در آرشیو"
-                : auctionCategory === "clearance"
-                  ? "تعداد آگهی‌های منطبق با کلیدواژه‌ها"
-                  : "تعداد آگهی‌های منتشرشده در آرشیو"
-            }
-            archiveValue={
-              isTender
-                ? archiveStats.type_count
-                : auctionCategory === "clearance"
-                  ? archiveStats.matched_total
-                  : archiveStats.published_count
-            }
-            tone="amber"
-          />
-        </section>
+        <ListingStats total={result.total} archive={archiveStats} />
 
         <ListingTable
           eyebrow="داده‌های استخراج‌شده"

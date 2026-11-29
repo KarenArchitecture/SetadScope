@@ -147,7 +147,15 @@ export default function ListingTable({
                 </td>
               </tr>
             ) : items.map((item) => (
-              <tr key={item.row_key || item.id} className={selectable && selectedKeys.includes(selectionKey(item)) ? "table-row--selected" : ""}>
+              <tr key={item.row_key || item.id}
+                className={selectable ? "table-row--selectable" +
+                  (selectedKeys.includes(selectionKey(item)) ? " table-row--selected" : "") : ""}
+                onClick={selectable ? (event) => {
+                  if (event.target.closest("button, a, input, label, select, textarea")) return;
+                  const key = selectionKey(item);
+                  onToggleSelection(key, !selectedKeys.includes(key));
+                } : undefined}>
+
                 {selectable && <td className="table-selection-cell">
                   <input
                     type="checkbox"

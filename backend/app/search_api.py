@@ -249,8 +249,18 @@ def global_search(
         for key, config in LISTING_TYPES.items()
     }
 
+    archive_scope = [] if kind == "all" else [options_rows.record_type == kind]
+    archive_total, golestan_total, matched_total = db.execute(
+        select(
+            func.count(),
+            func.count().filter(options_rows.province == "گلستان"),
+            func.count().filter(options_rows.has_keyword_match.is_(True)),
+        ).select_from(options_rows).where(*archive_scope)
+    ).one()
+
     return {
         "items": items,
+        "archive_stats": {"total": archive_total, "golestan_total": golestan_total, "matched_total": matched_total},
         "page": page,
         "page_size": page_size,
         "total": total,

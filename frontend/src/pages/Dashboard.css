@@ -1782,3 +1782,5 @@ html:has(.detail-modal[open]) { overflow-y: hidden; }
   align-items: center;
   gap: 7px;
 }
+
+.table-row--selectable { cursor: pointer; }
