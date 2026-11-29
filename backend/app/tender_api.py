@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Literal
+from datetime import datetime, timedelta, timezone
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import case, func, or_, select
@@ -252,6 +252,7 @@ def export_tenders(
     search: str | None = None,
     matched_only: bool = False,
     today_only: bool = False,
+    recent_hours: Annotated[int | None, Query(ge=1, le=168)] = None,
     status: Literal["all", "active", "archive"] = "all",
     province: str | None = None,
     city: str | None = None,
@@ -282,6 +283,9 @@ def export_tenders(
             matched_only=matched_only, status=status, today_only=today_only,
         )
     )
+    if recent_hours and not selected_ids:
+        now = datetime.now(timezone.utc)
+        query = query.where(Tender.public_notification_at.between(now - timedelta(hours=recent_hours), now))
     column = ORDER_FIELDS[sort_by]
     ordering = column.asc().nulls_last() if sort_dir == "asc" else column.desc().nulls_last()
     sort_order = [ordering, Tender.id.asc()]

@@ -77,7 +77,10 @@ class AdvancedSearchFilters:
             ),
         ]
         if self.state:
-            conditions.append(columns.state == self.state)
+            conditions.append(
+                columns.state.in_(("PUBLISHED", "منتشر شده", "منتشرشده", "منتشر‌شده"))
+                if self.state == "PUBLISHED" else columns.state == self.state
+            )
         if self.type_name:
             conditions.append(columns.type_name == self.type_name)
         if self.today_only:

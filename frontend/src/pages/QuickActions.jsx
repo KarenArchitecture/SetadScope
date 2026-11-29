@@ -1,12 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, MapPin, Minus, X } from "lucide-react";
+import { CalendarDays, MapPin, Minus, Tags, X } from "lucide-react";
 import { quickRequest } from "../services/api";
 import ExcelExportButton from "../components/ExcelExportButton";
 import "./QuickActions.css";
 
 const actions = {
-  auctions: { title: "مزایده‌های امروز", icon: CalendarDays, text: "دانلود خودکار اکسل مزایده‌های منتشرشده و مهلت‌دار امروز به ترتیب ساعت اعلام", filters: "category=all&collection_group=all&today_only=true" },
-  tenders: { title: "مناقصه‌های گلستان", icon: MapPin, text: "دانلود خودکار اکسل مناقصه‌های منتشرشده و مهلت‌دار استان گلستان از جدیدترین تاریخ اعلام", filters: "province=" + encodeURIComponent("گلستان") },
+  auctions: {
+    title: "مزایده‌های ۲۴ ساعت اخیر", icon: CalendarDays, source: "auctions",
+    text: "آگهی‌های منتشرشده در ۲۴ ساعت گذشته",
+    filters: "category=all&categories=movable&categories=immovable&categories=rental&categories=minor&recent_hours=24",
+  },
+  tenders: {
+    title: "مناقصه‌های گلستان", icon: MapPin, source: "tenders",
+    text: "آگهی‌های مهلت‌دار استان گلستان", filters: "province=" + encodeURIComponent("گلستان"),
+  },
+  tenders_recent: {
+    title: "مناقصه‌های ۲۴ ساعت اخیر", icon: CalendarDays, source: "tenders",
+    text: "آگهی‌های منتشرشده در ۲۴ ساعت گذشته", filters: "recent_hours=24&prioritize_golestan=false",
+  },
+  keywords: {
+    title: "آگهی‌های مرتبط با کلیدواژه‌ها", icon: Tags, source: "search",
+    text: "فهرست آگهی‌های مهلت‌دار مرتبط با کلیدواژه‌های تنظیمات", filters: "matched_only=true",
+  },
 };
 const key = "setadscope.quickRun";
 const fa = value => Number(value || 0).toLocaleString("fa-IR");
@@ -21,8 +36,10 @@ export default function QuickActions({ visible }) {
   const [error, setError] = useState("");
   const [exportDone, setExportDone] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const terminal = ["completed", "completed_with_errors", "cancelled"].includes(state?.status);
+  const terminal = ["completed", "completed_with_errors", "cancelled", "failed"].includes(state?.status);
   const action = actions[job?.kind];
+  const exportReady = state?.status === "completed";
+  const partial = state?.status === "completed_with_errors";
   const starting = useRef(false);
   const confirmation = useRef(null);
 
@@ -41,7 +58,7 @@ export default function QuickActions({ visible }) {
         }
         setState(next);
         setError("");
-        if (next.status === "cancelled") sessionStorage.removeItem(key);
+        if (["cancelled", "failed", "completed_with_errors"].includes(next.status)) sessionStorage.removeItem(key);
       } catch { if (alive) setError("دریافت وضعیت دوباره تلاش می‌شود."); }
       if (alive) timer = setTimeout(poll, 900);
     }
@@ -80,7 +97,7 @@ export default function QuickActions({ visible }) {
 
   async function close(confirmed = false) {
     if (starting.current || stopping) return;
-    if (job && !exportDone && state?.status !== "cancelled") {
+    if (job && !exportDone && !["cancelled", "failed", "completed_with_errors"].includes(state?.status)) {
       if (confirmed !== true) {
         confirmation.current.showModal();
         return;
@@ -99,7 +116,7 @@ export default function QuickActions({ visible }) {
   }
 
   return <div className="quick-actions">
-    {visible && <section className="dashboard-content"><h1>دسترسی سریع</h1>
+    {visible && <section className="dashboard-content"><h1>گزارش‌ها و خروجی‌های آماده</h1>
       <div className="quick-grid">{Object.entries(actions).map(([kind, item]) =>
         <button key={kind} className="quick-card" disabled={job && job.kind !== kind} onClick={() => start(kind)}>
           <item.icon size={42}/><strong>{item.title}</strong><span>{item.text}</span>
@@ -113,10 +130,15 @@ export default function QuickActions({ visible }) {
       {state?.reused_sources > 0 && <p>{fa(state.reused_sources)} منبع در ۱۵ دقیقهٔ اخیر به‌روز شده و از دادهٔ ذخیره‌شده استفاده شد.</p>}
       {state?.total_sources > 0 && <><progress max="100" value={state.overall_progress_percent}/><p>{fa(state.completed_sources)} از {fa(state.total_sources)} منبع · {fa(state.overall_progress_percent)}٪</p></>}
       {state?.failed_sources?.map(s => <p key={s.key}>{s.label} · {s.error}</p>)}
-      {!stopping && terminal && state.status !== "cancelled" && action && <><p>{state.failed_sources?.length > 0 && "گزارش ناقص است."}</p>
-        <ExcelExportButton autoStart={!exportDone} onComplete={() => { setExportDone(true); sessionStorage.removeItem(key); }}
-          href={"/api/" + job.kind + "/export.xlsx?" + action.filters + "&status=active&state=PUBLISHED&matched_only=false&sort_by=announcement_at&sort_dir=desc"}
-          filename={action.title + ".xlsx"} /></>}
+      {state?.page_limit_per_source && state.total_sources > 0 &&
+        <p>به‌روزرسانی تا {fa(state.page_limit_per_source)} صفحهٔ اول هر منبع را بررسی می‌کند.</p>}
+      {partial && <p>بعضی منابع ناموفق بودند. فایل موجود ممکن است ناقص باشد.</p>}
+      {!stopping && (exportReady || partial) && action &&
+        <ExcelExportButton autoStart={exportReady && !exportDone} onComplete={() => { setExportDone(true); sessionStorage.removeItem(key); }}
+          href={"/api/" + action.source + "/export.xlsx?" + action.filters
+            + "&status=active&state=PUBLISHED&sort_by=announcement_at&sort_dir=desc"
+            + (action.source === "search" ? "" : "&matched_only=false")}
+          filename={action.title + ".xlsx"} />}
     </dialog>
     <dialog ref={confirmation} aria-labelledby="quick-stop-title">
       <h2 id="quick-stop-title">عملیات متوقف شود؟</h2>

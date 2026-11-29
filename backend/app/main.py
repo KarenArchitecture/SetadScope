@@ -19,7 +19,7 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.raw_cleanup import prune_previous_runs
-from app.db.models import Auction, AppSetting, IngestionRun
+from app.db.models import Auction, AppSetting, CollectionOperation, IngestionRun
 from app.services.date_normalization import TEHRAN, persian_timestamp
 from app.db.session import SessionLocal, get_db
 from app.jobs import latest_run_files
@@ -31,7 +31,7 @@ from app.services.auction_ingestion import (
     import_auction_pages,
     resolve_collection_group,
 )
-from app.auction_category_jobs import latest_category_files, partial_category_files
+from app.auction_category_jobs import category_raw_dir, latest_category_files, partial_category_files
 from app.excel_api import ExportProgress, excel_download, router as excel_router, track_excel_export
 from app.services.keyword_settings import SETTING_KEY, configured_keywords, validate_keywords
 from app.services.listing_filters import announced_today, date_range
@@ -80,6 +80,7 @@ ORDER_FIELDS = {
 AuctionCategory = Literal["movable", "immovable", "rental", "minor", "clearance"]
 
 PROGRESS_PREFIX = "PROGRESS_JSON:"
+INCREMENTAL_PAGES = 10
 collection_lock = threading.Lock()
 
 COLLECTION_GROUP_LABELS = {
@@ -171,6 +172,7 @@ def initial_collection_state(
         "records_fetched": 0,
         "records_total": None,
         "records_stored": 0,
+        "records_processed": 0,
         "records_skipped": 0,
         "progress_percent": 0,
         "totals": None,
@@ -212,6 +214,7 @@ def initial_global_collection_state(
         "current_pages_completed": 0,
         "current_total_pages": None,
         "current_records_fetched": 0,
+        "current_records_processed": 0,
         "error": None,
     }
 
@@ -241,7 +244,7 @@ def initial_auction_batch_state(group: AuctionBatchGroup, total_sources: int) ->
 
 def active_batch_key() -> str | None:
     # Call under collection_lock when reading or reserving a batch.
-    return next((key for key, state in collection_states.items() if state["status"] == "running"), None)
+    return next((key for key, state in collection_states.items() if state["status"] == "running" or state.get("persisting")), None)
 
 
 def update_collection_state(state_key: str, **values) -> dict:
@@ -277,6 +280,7 @@ def update_collection_state(state_key: str, **values) -> dict:
                 "current_pages_completed": collection_state.get("pages_completed", 0),
                 "current_total_pages": collection_state.get("total_pages"),
                 "current_records_fetched": collection_state.get("records_fetched", 0),
+                "current_records_processed": collection_state.get("records_processed", 0),
             })
         return dict(collection_state)
 
@@ -306,6 +310,8 @@ def run_collection_job(
         group = resolve_collection_group(category, collection_group)
         state_key = collection_state_key(group, category)
 
+    with collection_lock:
+        strategy = collection_states.get(active_batch_key(), {}).get("strategy")
     started_at = datetime.now(timezone.utc).isoformat()
     initial = initial_collection_state(kind, group, category)
     initial.update({
@@ -341,6 +347,18 @@ def run_collection_job(
                 "--group", group, "--category", category,
                 "--start-page", "0", "--delay", "0.7",
             ]
+
+        raw_dir = None
+        if strategy == "incremental":
+            base_dir = TENDER_RAW_DIR if kind == "tenders" else category_raw_dir(group, category)
+            raw_dir = base_dir / "incremental"
+            last_page = INCREMENTAL_PAGES - 1 if category == "clearance" else INCREMENTAL_PAGES
+            collector_args.extend(["--end-page", str(last_page), "--raw-dir", str(raw_dir)])
+            if category == "clearance":
+                # Each refresh must read the head again, even after a capped or interrupted run.
+                collector_args.append("--fresh")
+        elif strategy == "full" and kind == "auctions":
+            collector_args.append("--fresh")
 
         if kind == "auctions" and category == "clearance":
             retry_signal_dir = tempfile.TemporaryDirectory(prefix="setad-retry-")
@@ -423,11 +441,13 @@ def run_collection_job(
         )
 
         if kind == "tenders":
-            files = latest_tender_run_files(TENDER_RAW_DIR)
+            files = latest_tender_run_files(raw_dir or TENDER_RAW_DIR)
         elif incomplete:
-            files = partial_category_files(category, group, partial_manifest)
+            files = (partial_category_files(category, group, partial_manifest, raw_dir) if raw_dir
+                     else partial_category_files(category, group, partial_manifest))
         else:
-            files = latest_category_files(category, collection_group=group)
+            files = (latest_category_files(category, raw_dir=raw_dir, collection_group=group) if raw_dir
+                     else latest_category_files(category, collection_group=group))
         if not files:
             raise RuntimeError("Collector completed but no raw response page files were found.")
 
@@ -444,8 +464,8 @@ def run_collection_job(
                 current_page=completed,
                 total_pages=total,
                 pages_completed=completed,
-                records_fetched=int(progress.get("fetched", 0)),
                 records_stored=int(progress.get("stored", 0)),
+                records_processed=int(progress.get("fetched", 0)),
                 records_skipped=int(
                     progress.get("skipped_missing_id", 0)
                     + progress.get("skipped_invalid_record", 0)
@@ -536,6 +556,57 @@ def run_global_collection_job() -> None:
 
 def run_collection_batch(batch_key: str, sources: tuple[dict, ...]) -> None:
     """Run the reserved batch sequentially, recording failed sources and continuing."""
+    with collection_lock:
+        initial = dict(collection_states[batch_key])
+    operation_id = None
+    try:
+        if initial.get("record_history"):
+            with SessionLocal() as db:
+                operation = CollectionOperation(
+                    scope=batch_key, strategy=initial["strategy"],
+                    started_at=datetime.fromisoformat(initial["started_at"]),
+                    status="running",
+                    result={"sources": [global_source_state_key(source) for source in sources]},
+                )
+                db.add(operation)
+                db.flush()
+                new_id = operation.id
+                db.commit()
+                operation_id = new_id
+        run_batch_sources(batch_key, sources)
+    except Exception as exc:
+        with collection_lock:
+            collection_states[batch_key].update(
+                status="failed", phase="failed", message="عملیات جمع‌آوری ناموفق بود.",
+                error=str(exc)[-1000:], finished_at=datetime.now(timezone.utc).isoformat(),
+            )
+    finally:
+        if operation_id is None:
+            with collection_lock:
+                collection_states[batch_key].pop("persisting", None)
+        else:
+            with collection_lock:
+                result = {key: value for key, value in collection_states[batch_key].items()
+                          if key not in {"record_history", "persisting"}}
+            try:
+                with SessionLocal() as db:
+                    operation = db.get(CollectionOperation, operation_id)
+                    operation.status = result["status"]
+                    operation.finished_at = datetime.fromisoformat(result["finished_at"])
+                    operation.result = result
+                    db.commit()
+            except Exception:
+                logging.getLogger(__name__).exception("Could not finalize collection operation %s", operation_id)
+                with collection_lock:
+                    collection_states[batch_key].update(
+                        status="failed", phase="failed", message="ثبت نتیجهٔ عملیات ناموفق بود.",
+                    )
+            finally:
+                with collection_lock:
+                    collection_states[batch_key].pop("persisting", None)
+
+
+def run_batch_sources(batch_key: str, sources: tuple[dict, ...]) -> None:
     total_sources = len(sources)
     for index, source in enumerate(sources, start=1):
         state_key = global_source_state_key(source)
@@ -561,6 +632,7 @@ def run_collection_batch(batch_key: str, sources: tuple[dict, ...]) -> None:
                 "current_pages_completed": 0,
                 "current_total_pages": None,
                 "current_records_fetched": 0,
+                "current_records_processed": 0,
                 "message": f"منبع {index} از {total_sources}: {label}",
             })
 
@@ -613,7 +685,20 @@ def run_collection_batch(batch_key: str, sources: tuple[dict, ...]) -> None:
                 if succeeded
                 else max(0, min(100, int(source_state.get("progress_percent", 0) or 0)))
             )
+            result = {
+                "key": state_key, "label": label, "status": source_state["status"],
+                "started_at": source_state.get("started_at"),
+                "finished_at": source_state.get("finished_at"),
+                "fetched": source_state.get("records_fetched", 0),
+                "processed": source_state.get("records_processed", 0),
+                "stored": source_state.get("records_stored", 0),
+                "error": source_state.get("error"),
+            }
+            batch_state.setdefault("source_results", []).append(result)
             batch_state.update({
+                "records_fetched": batch_state.get("records_fetched", 0) + result["fetched"],
+                "records_processed": batch_state.get("records_processed", 0) + result["processed"],
+                "records_stored": batch_state.get("records_stored", 0) + result["stored"],
                 "completed_sources": completed_sources,
                 "successful_sources": successful_sources,
                 "failed_sources": failed_sources,
@@ -625,7 +710,8 @@ def run_collection_batch(batch_key: str, sources: tuple[dict, ...]) -> None:
                 "current_message": current_message,
                 "current_pages_completed": source_state.get("pages_completed", 0),
                 "current_total_pages": source_state.get("total_pages"),
-                "current_records_fetched": source_state.get("records_fetched", 0),
+                "current_records_fetched": 0,
+                "current_records_processed": 0,
                 "message": (
                     f"منبع {index} از {total_sources} تمام شد؛ "
                     f"{successful_sources} منبع با موفقیت بروزرسانی شده‌اند."
@@ -641,6 +727,8 @@ def run_collection_batch(batch_key: str, sources: tuple[dict, ...]) -> None:
         failed_count = len(batch_state["failed_sources"])
         successful_count = int(batch_state["successful_sources"])
         final_status = "completed_with_errors" if failed_count else "completed"
+        if batch_state.get("record_history") and failed_count and not successful_count:
+            final_status = "failed"
         final_message = (
             f"جمع‌آوری پایان یافت. {successful_count} از {total_sources} منبع به‌روزرسانی شد."
             if failed_count
@@ -942,17 +1030,92 @@ def collection_status_response(
     return state
 
 
-@app.get("/api/collection/global/status")
-def get_global_collection_status():
+Scope = Literal["global", "full", "auctions", "tenders", "clearance", "targeted"]
+
+
+def section_sources(section: str) -> tuple[dict, ...]:
+    if section in {"global", "full"}:
+        return GLOBAL_COLLECTION_SOURCES
+    if section == "tenders":
+        return tuple(source for source in GLOBAL_COLLECTION_SOURCES if source["kind"] == "tenders")
+    if section == "clearance":
+        return auction_batch_sources("all", ["clearance"])
+    return tuple(source for source in auction_batch_sources("all") if source["category"] != "clearance")
+
+
+def operation_status(db: Session, key: str, source_count: int) -> dict:
     with collection_lock:
-        return dict(collection_states["global"])
+        state = dict(collection_states.get(key, initial_global_collection_state(
+            kind="global" if key == "global" else "auction_batch", total_sources=source_count,
+        )))
+    if state.pop("persisting", False) and state["status"] != "running":
+        state.update(status="running", message="در حال ثبت نتیجهٔ عملیات...")
+    state.pop("record_history", None)
+    state["last_updated_at"] = db.scalar(select(func.max(CollectionOperation.finished_at)).where(
+        CollectionOperation.scope == key, CollectionOperation.status == "completed",
+    ))
+    return state
+
+
+@app.get("/api/collection/global/status")
+def get_global_collection_status(db: Session = Depends(get_db)):
+    return operation_status(db, "global", len(GLOBAL_COLLECTION_SOURCES))
+
+
+def start_operation(background_tasks: BackgroundTasks, scope: str) -> dict:
+    sources = section_sources(scope)
+    key = scope if scope in {"global", "full"} else f"section:{scope}"
+    initial = initial_global_collection_state(
+        kind="global" if scope == "global" else "auction_batch", total_sources=len(sources),
+    )
+    initial.update(strategy="full" if scope == "full" else "incremental",
+                   record_history=True, persisting=True)
+    if scope != "full":
+        initial["page_limit_per_source"] = INCREMENTAL_PAGES
+    response = reserve_collection_batch(key, initial, include_tenders=True)
+    if scope == "global":
+        background_tasks.add_task(run_global_collection_job)
+    else:
+        background_tasks.add_task(run_collection_batch, key, sources)
+    return response
 
 
 @app.post("/api/collection/global/run", status_code=202)
 def start_global_collection(background_tasks: BackgroundTasks):
-    response = reserve_collection_batch("global", initial_global_collection_state(), include_tenders=True)
-    background_tasks.add_task(run_global_collection_job)
-    return response
+    return start_operation(background_tasks, "global")
+
+
+@app.get("/api/collection/operations/{scope}/status")
+def get_operation_status(scope: Scope, db: Session = Depends(get_db)):
+    if scope == "targeted":
+        return {
+            "status": "unavailable", "last_updated_at": None,
+            "message": "دریافت بازه‌ای هنوز برای منابع ستاد تأیید نشده است.",
+        }
+    key = scope if scope in {"global", "full"} else f"section:{scope}"
+    return operation_status(db, key, len(section_sources(scope)))
+
+
+@app.post("/api/collection/operations/{scope}/run", status_code=202)
+def start_collection_operation(
+    scope: Scope, background_tasks: BackgroundTasks, confirmed: bool = Body(default=False, embed=True),
+):
+    if scope == "targeted":
+        raise HTTPException(422, "دریافت بازه‌ای برای منابع ستاد تأیید نشده است.")
+    if scope == "full" and not confirmed:
+        raise HTTPException(422, "شروع اسکن کامل نیاز به تأیید دارد.")
+    return start_operation(background_tasks, scope)
+
+
+@app.get("/api/collection/operations/history")
+def collection_operation_history(
+    limit: Annotated[int, Query(ge=1, le=100)] = 25, db: Session = Depends(get_db),
+):
+    operations = db.scalars(select(CollectionOperation).order_by(CollectionOperation.id.desc()).limit(limit))
+    return [{
+        "scope": operation.scope, "strategy": operation.strategy, "started_at": operation.started_at,
+        "finished_at": operation.finished_at, "status": operation.status, "result": operation.result,
+    } for operation in operations]
 
 
 def reserve_collection_batch(batch_key: str, initial: dict, *, include_tenders: bool = False) -> dict:
@@ -975,33 +1138,32 @@ def reserve_collection_batch(batch_key: str, initial: dict, *, include_tenders: 
         return dict(initial)
 
 
-QuickKind = Literal["auctions", "tenders"]
+QuickKind = Literal["auctions", "tenders", "tenders_recent", "keywords"]
 
 
 @app.post("/api/quick/{kind}/run", status_code=202)
 def start_quick(kind: QuickKind, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    sources = auction_batch_sources("all") if kind == "auctions" else tuple(
-        source for source in GLOBAL_COLLECTION_SOURCES if source["kind"] == "tenders"
-    )
+    section = {"tenders_recent": "tenders", "keywords": "global"}.get(kind, kind)
+    sources = section_sources(section)
     key = f"quick:{kind}"
     now = datetime.now(timezone.utc)
-    cutoff = max(now - timedelta(minutes=15), now.astimezone(TEHRAN).replace(
-        hour=0, minute=0, second=0, microsecond=0,
-    ))
+    cutoff = now - timedelta(minutes=15)
     # Imports survive API restarts. A newer partial or failed import invalidates reuse.
     runs = db.execute(select(
         IngestionRun.collection_group, IngestionRun.category, IngestionRun.status, IngestionRun.finished_at,
-    ).where(IngestionRun.kind == kind, or_(
+    ).where(IngestionRun.kind.in_({source["kind"] for source in sources}), or_(
         IngestionRun.started_at >= cutoff, IngestionRun.finished_at >= cutoff,
     )).order_by(IngestionRun.id.desc()))
     latest = {}
     for group, category, status, finished in runs:
         latest.setdefault((group, category), (status, finished))
     state = reserve_collection_batch(key, initial_global_collection_state(total_sources=len(sources)),
-                                     include_tenders=kind == "tenders")
+                                     include_tenders=section in {"tenders", "global"})
     pending = []
     with collection_lock:
         batch = collection_states[key]
+        batch["strategy"] = "incremental"
+        batch["page_limit_per_source"] = INCREMENTAL_PAGES
         for source in sources:
             previous = collection_states[global_source_state_key(source)]
             finished = previous.get("finished_at")
@@ -1328,6 +1490,7 @@ def export_auctions(
     collection_group: Literal["all", "executive_agencies", "amval_tamliki"] = "all",
     matched_only: bool = True,
     today_only: bool = False,
+    recent_hours: Annotated[int | None, Query(ge=1, le=168)] = None,
     province: str | None = None,
     city: str | None = None,
     state: str | None = None,
@@ -1354,6 +1517,9 @@ def export_auctions(
             price_min, price_max, category, matched_only, collection_group, categories, today_only,
         )
     )
+    if recent_hours and not selected_ids:
+        now = datetime.now(timezone.utc)
+        query = query.where(ORDER_FIELDS["announcement_at"].between(now - timedelta(hours=recent_hours), now))
     column = ORDER_FIELDS[sort_by]
     ordering = column.asc().nulls_last() if sort_dir == "asc" else column.desc().nulls_last()
     query = query.order_by(ordering, Auction.id.asc())

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, KeyRound, LoaderCircle, Plus, RotateCcw, Trash2 } from "lucide-react";
+import GlobalCollectionControl from "../components/GlobalCollectionControl";
 import { notifyToast } from "../utils/toast";
 import { getKeywords, updateKeywords } from "../services/api";
 import "./Dashboard.css";
 import "./Settings.css";
 import "../styles/redesign.css";
 
-export default function Settings({ theme, onThemeToggle }) {
+export default function Settings({ theme, onThemeToggle, apiOnline }) {
   const [keywords, setKeywords] = useState([]);
   const [original, setOriginal] = useState([]);
   const [newKeyword, setNewKeyword] = useState("");
@@ -78,6 +79,13 @@ export default function Settings({ theme, onThemeToggle }) {
               <h1>تنظیمات سایت</h1>
               <p>ظاهر سامانه و کلیدواژه‌های تشخیص مزایده‌ها و مناقصه‌های مرتبط را مدیریت کنید.</p>
             </div>
+          </section>
+
+          <section className="settings-card" aria-labelledby="full-scan-heading">
+            <div className="settings-card__heading">
+              <h2 id="full-scan-heading">عملیات پیشرفتهٔ جمع‌آوری</h2>
+            </div>
+            <GlobalCollectionControl apiOnline={apiOnline} fullScan />
           </section>
 
           <section className="settings-card" aria-labelledby="appearance-heading">

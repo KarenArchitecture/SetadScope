@@ -175,13 +175,12 @@ assert.match(dashboard, /onRetry=\{handleCollection\}/);
 assert.match(dashboard, /resume_page/);
 assert.match(dashboard, /تلاش مجدد از صفحه/);
 
-// A source switch must not reuse another owner's run, timestamps or retry target.
-assert.match(dashboard, /const collectionScopeKey = JSON\.stringify\(/);
-assert.match(dashboard, /collectionStatesByScope\[collectionScopeKey\]/);
-assert.match(dashboard, /startingScopes\[collectionScopeKey\]/);
-assert.match(dashboard, /getCollectionStatus\(\.\.\.entry\.target\)/);
+// Section updates remain stable when table source filters change.
+assert.match(dashboard, /const collectionScopeKey = isClearance \? "clearance" : kind/);
+assert.match(dashboard, /collectionOperation\(collectionScopeKey, "run"\)/);
+assert.match(dashboard, /collectionOperation\(entry\.target, "status"\)/);
 assert.match(dashboard, /version !== entry\.version/);
-assert.match(dashboard, /setCollectionStatesByScope\(\(current\) => \(\{ \.\.\.current, \[scopeKey\]: nextState \}\)\)/);
-assert.match(dashboard, /ACTIVE_STATES\.has\(entry\.state\.status\) \|\|/);
-assert.doesNotMatch(dashboard, /if \(trackedCollection\) return/);
-console.log("Toast, scoped collection status and resumable retry checks passed.");
+assert.match(dashboard, /headerActions=\{[\s\S]*?<TargetedCollectionControl/);
+assert.match(dashboard, /key=\{JSON\.stringify\(\[kind, collectionGroup, scopedCategories\]\)\}/);
+assert.match(settings, /<GlobalCollectionControl apiOnline=\{apiOnline\} fullScan \/>/);
+console.log("Toast, section scope, targeted control and full scan checks passed.");

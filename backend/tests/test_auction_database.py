@@ -722,3 +722,97 @@ def test_registered_listing_type_appears_in_search_and_excel(monkeypatch):
         finally:
             db.execute(delete(Auction).where(Auction.source_party_id == "quote-fixture"))
             db.commit()
+
+
+def test_collection_operations_persist_scope_and_do_not_reuse_failed_runs(monkeypatch):
+    from app import main
+    from app.db.models import CollectionOperation
+
+    calls = []
+
+    def collect(kind, group=None, category=None):
+        key = "tenders" if kind == "tenders" else main.collection_state_key(group, category)
+        calls.append(key)
+        failed = group == "amval_tamliki" and category == "clearance"
+        main.update_collection_state(key, status="failed" if failed else "completed",
+                                     records_fetched=5, records_processed=4, records_stored=3)
+
+    monkeypatch.setattr(main, "run_collection_job", collect)
+    monkeypatch.setattr(main, "collection_states", {key: dict(state) for key, state in main.collection_states.items()})
+    with TestClient(app) as client:
+        section = "/api/collection/operations/clearance"
+        full = "/api/collection/operations/full"
+        target = "/api/collection/operations/targeted"
+        assert client.post(full + "/run").status_code == 422
+        assert client.post(target + "/run").status_code == 422
+        assert client.get(target + "/status").json()["status"] == "unavailable"
+        assert not calls
+        started = client.post(section + "/run").json()
+        assert started["strategy"] == "incremental" and started["total_sources"] == 2
+        assert calls == ["auctions:executive_agencies:clearance", "auctions:amval_tamliki:clearance"]
+        status = client.get(section + "/status").json()
+        assert status["status"] == "completed_with_errors"
+        assert status["last_updated_at"] is None
+        assert (status["records_fetched"], status["records_processed"]) == (10, 8)
+        calls.clear()
+        assert client.post(full + "/run", json={"confirmed": True}).status_code == 202
+        assert len(calls) == len(main.GLOBAL_COLLECTION_SOURCES)
+        assert client.get(full + "/status").json()["strategy"] == "full"
+        assert client.get("/api/collection/global/status").json()["status"] == "idle"
+        rows = client.get("/api/collection/operations/history", params={"limit": 2}).json()
+        assert [row["scope"] for row in rows] == ["full", "section:clearance"]
+        assert rows[1]["status"] == "completed_with_errors"
+        assert [result["status"] for result in rows[1]["result"]["source_results"]] == ["completed", "failed"]
+
+        tender_section = "/api/collection/operations/tenders"
+        assert client.post(tender_section + "/run").status_code == 202
+        finished = client.get(tender_section + "/status").json()["last_updated_at"]
+        assert finished
+        assert client.get(full + "/status").json()["last_updated_at"] is None
+        del main.collection_states["section:tenders"]
+        assert client.get(tender_section + "/status").json()["last_updated_at"] == finished
+
+    with SessionLocal() as db:
+        db.execute(delete(CollectionOperation).where(CollectionOperation.scope.in_(("full", "section:clearance", "section:tenders"))))
+        db.commit()
+
+
+@pytest.mark.parametrize("kind", ["auctions", "tenders"])
+def test_recent_report_excel_contains_only_the_rolling_window(kind):
+    from datetime import datetime, timedelta, timezone
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+    from app.db.models import Tender
+
+    now = datetime.now(timezone.utc)
+    model = Auction if kind == "auctions" else Tender
+    identifiers = ["rolling-recent", "rolling-old", "rolling-future"]
+    identity_column = Auction.source_party_id if model is Auction else Tender.source_tender_id
+    with SessionLocal() as db, TestClient(app) as client:
+        for identifier, hours_ago in zip(identifiers, (23, 25, -1)):
+            announcement = now - timedelta(hours=hours_ago)
+            if model is Auction:
+                record = Auction(
+                    source="setad_main_estate", source_party_id=identifier, category="movable",
+                    collection_group="executive_agencies", site_show_start_at=announcement,
+                    proposal_deadline=now + timedelta(days=2), state="PUBLISHED", raw_payload={},
+                )
+            else:
+                record = Tender(
+                    source_tender_id=identifier, public_notification_at=announcement,
+                    proposal_deadline_at=now + timedelta(days=2), state="PUBLISHED", raw_payload={},
+                )
+            db.add(record)
+        db.commit()
+        try:
+            response = client.get(f"/api/{kind}/export.xlsx", params={
+                "recent_hours": 24, "status": "active", "state": "PUBLISHED", "matched_only": False,
+            })
+            assert response.status_code == 200
+            workbook = load_workbook(BytesIO(response.content), read_only=True)
+            rows = {row[0] for row in workbook.active.values}
+            assert rows.intersection(identifiers) == {"rolling-recent"}
+        finally:
+            db.execute(delete(model).where(identity_column.in_(identifiers)))
+            db.commit()

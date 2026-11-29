@@ -32,10 +32,10 @@ def latest_category_files(
     return _manifest_files(manifests[-1], category, group)
 
 
-def partial_category_files(category: str, group: str, name: str) -> list[Path]:
+def partial_category_files(category: str, group: str, name: str, raw_dir: Path | None = None) -> list[Path]:
     if Path(name).name != name or not name.startswith(f"{category}_partial_"):
         raise ValueError("Invalid partial manifest name")
-    return _manifest_files(category_raw_dir(group, category) / name, category, group)
+    return _manifest_files((raw_dir or category_raw_dir(group, category)) / name, category, group)
 
 
 def _manifest_files(path: Path, category: str, group: str) -> list[Path]:

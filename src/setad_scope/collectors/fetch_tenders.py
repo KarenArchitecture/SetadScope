@@ -231,6 +231,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--rows", type=int, default=30)
     parser.add_argument("--delay", type=float, default=0.5)
     parser.add_argument("--landing-url", default=None)
+    parser.add_argument("--raw-dir", type=Path, default=RAW_DIR)
     args = parser.parse_args()
 
     if args.start_page < 1:
@@ -278,9 +279,10 @@ def write_run_summary(
 
 def main() -> int:
     args = parse_args()
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
-    run_timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    summary_path = RAW_DIR / f"tender_run_{run_timestamp}.json"
+    raw_dir = args.raw_dir
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    run_timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    summary_path = raw_dir / f"tender_run_{run_timestamp}.json"
     page_summaries: list[dict[str, Any]] = []
     total_rows_saved = 0
     total_pages_reported: int | None = None
@@ -317,7 +319,7 @@ def main() -> int:
                     raise RuntimeError("The requested start page is beyond the last available tender page.")
 
             items = payload["gridModel"]
-            output_path = RAW_DIR / f"tender_page_{page}_{run_timestamp}.json"
+            output_path = raw_dir / f"tender_page_{page}_{run_timestamp}.json"
             output_path.write_text(
                 json.dumps(payload, ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -331,7 +333,7 @@ def main() -> int:
                     "rows_returned": len(items),
                     "records_reported": payload.get("records"),
                     "total_pages_reported": payload.get("total"),
-                    "file": str(output_path.relative_to(PROJECT_ROOT)),
+                    "file": output_path.name,
                 }
             )
 

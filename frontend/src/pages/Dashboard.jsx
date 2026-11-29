@@ -16,13 +16,13 @@ import {
 import {
   getAuctionById,
   getAuctions,
-  getCollectionStatus,
+  collectionOperation,
   getTenderById,
   getTenders,
   listingQueryParams,
-  startCollection,
 } from "../services/api";
 import ListingTable from "../components/ListingTable";
+import TargetedCollectionControl from "../components/TargetedCollectionControl";
 import CollectionWait from "../components/CollectionWait";
 import ExcelExportButton from "../components/ExcelExportButton";
 import FiltersPanel from "../components/FiltersPanel";
@@ -193,8 +193,7 @@ function CollectionProgress({ state, kind, onDismiss, onRetry, retrying = false 
 
   const isBatch = state.kind === "auction_batch";
   const active = ACTIVE_STATES.has(state.status);
-  const finished =
-    state.status === "completed" || state.status === "completed_with_errors";
+  const finished = ["completed", "completed_with_errors", "failed"].includes(state.status);
   const percent = Math.max(
     0,
     Math.min(
@@ -212,7 +211,7 @@ function CollectionProgress({ state, kind, onDismiss, onRetry, retrying = false 
       completed_with_errors: "جمع‌آوری با خطا پایان یافت",
       failed: "اجرای ناموفق",
       importing: "در حال ذخیره در پایگاه داده",
-      running: kind === "clearance" ? "در حال جمع‌آوری حراج‌ها" : "در حال جمع‌آوری مزایده‌ها",
+      running: "در حال به‌روزرسانی بخش",
     }[state.status] || "در حال دریافت از سامانه ستاد");
   const ownerLabel = state.collection_group === "all"
     ? "هر دو مجموعه"
@@ -236,7 +235,7 @@ function CollectionProgress({ state, kind, onDismiss, onRetry, retrying = false 
         <span className="collection-progress__percent">
           {formatNumber(percent)}٪
         </span>
-        {finished && percent >= 100 && (
+        {finished && (
           <button
             type="button"
             className="collection-progress__dismiss"
@@ -298,6 +297,9 @@ function CollectionProgress({ state, kind, onDismiss, onRetry, retrying = false 
           </button>
         </div>
       )}
+      {state.page_limit_per_source && <p className="collection-progress__message">
+        تا {formatNumber(state.page_limit_per_source)} صفحهٔ اول از هر منبع بررسی می‌شود.
+      </p>}
       <CollectionWait state={state} />
       <div className="collection-progress__metrics">
         {isBatch ? (
@@ -310,15 +312,19 @@ function CollectionProgress({ state, kind, onDismiss, onRetry, retrying = false 
               <strong>{formatNumber(state.successful_sources)}</strong> منبع
               موفق
             </span>
+            <span>
+              <strong>{formatNumber((state.records_fetched || 0) +
+                (active ? state.current_records_fetched || 0 : 0))}</strong> رکورد دریافت‌شده
+            </span>
+            <span>
+              <strong>{formatNumber((state.records_processed || 0) +
+                (active ? state.current_records_processed || 0 : 0))}</strong> رکورد پردازش‌شده
+            </span>
             {active && state.current_source_key && (
               <>
                 <span>
                   <strong>{formatNumber(state.current_pages_completed)}</strong>{" "}
                   / {formatNumber(state.current_total_pages)} صفحه
-                </span>
-                <span>
-                  <strong>{formatNumber(state.current_records_fetched)}</strong>{" "}
-                  رکورد دریافت‌شده
                 </span>
               </>
             )}
@@ -616,25 +622,8 @@ export default function Dashboard({ kind }) {
     return auctionCategory === "clearance" ? CLEARANCE_CATEGORIES : [auctionCategory];
   }, [auctionCategory]);
   const effectiveCollectionGroup = collectionGroup;
-  const isAuctionBatch =
-    !isTender && (auctionCategory === "all" || effectiveCollectionGroup === "all");
-  const collectionCategory = isAuctionBatch ? "all" : auctionCategory;
-  const batchCategories = isAuctionBatch ? scopedCategories : undefined;
-  const collectionLabel = isTender
-    ? "مناقصه‌ها"
-    : auctionCategory === "clearance"
-      ? collectionGroup === "all"
-        ? "حراج‌های هر دو مجموعه"
-        : "حراج " + GROUP_LABELS[collectionGroup]
-      : "مزایده‌ها";
-  const collectionTarget = useMemo(
-    () => [kind, collectionCategory, effectiveCollectionGroup, batchCategories],
-    [kind, collectionCategory, effectiveCollectionGroup, batchCategories],
-  );
-  // A run belongs to its exact collection target, not the currently visible tab.
-  const collectionScopeKey = JSON.stringify([
-    kind, collectionCategory, effectiveCollectionGroup, [...(batchCategories || [])].sort(),
-  ]);
+  const collectionScopeKey = isClearance ? "clearance" : kind;
+  const collectionLabel = isTender ? "مناقصه‌ها" : isClearance ? "حراج‌ها" : "مزایده‌ها";
   const auctionScope = useMemo(
     () => ({
       category: "all",
@@ -730,12 +719,12 @@ export default function Dashboard({ kind }) {
     const targets = collectionTargets.current;
     if (!targets.has(collectionScopeKey)) {
       targets.set(collectionScopeKey, {
-        target: collectionTarget, label: collectionLabel,
+        target: collectionScopeKey, label: collectionLabel,
         state: { status: "idle" }, version: 0,
       });
     }
     const selected = targets.get(collectionScopeKey);
-    selected.target = collectionTarget;
+    selected.target = collectionScopeKey;
     selected.label = collectionLabel;
     selected.needsRefresh = true;
 
@@ -744,7 +733,7 @@ export default function Dashboard({ kind }) {
       entry.inFlight = true;
       const version = entry.version;
       try {
-        const nextState = await getCollectionStatus(...entry.target);
+        const nextState = await collectionOperation(entry.target, "status");
         if (cancelled || version !== entry.version) return;
         const wasActive = ACTIVE_STATES.has(entry.state.status);
         entry.state = nextState;
@@ -795,7 +784,7 @@ export default function Dashboard({ kind }) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [collectionTarget, collectionScopeKey, collectionLabel, loadPage]);
+  }, [collectionScopeKey, collectionLabel, loadPage]);
 
   const provinceCount = new Set(
     result.items.map((item) => item.province).filter(Boolean),
@@ -1069,7 +1058,7 @@ export default function Dashboard({ kind }) {
     const targets = collectionTargets.current;
     if (!targets.has(scopeKey)) {
       targets.set(scopeKey, {
-        target: collectionTarget, label: collectionLabel,
+        target: collectionScopeKey, label: collectionLabel,
         state: { status: "idle" }, version: 0,
       });
     }
@@ -1086,7 +1075,7 @@ export default function Dashboard({ kind }) {
       { duration: 0 },
     );
     try {
-      const nextState = await startCollection(...collectionTarget);
+      const nextState = await collectionOperation(collectionScopeKey, "run");
       entry.state = {
         ...nextState,
         last_updated_at: nextState.last_updated_at ?? entry.state.last_updated_at,
@@ -1195,7 +1184,7 @@ export default function Dashboard({ kind }) {
                 className="button button--primary collection-action-card__collect"
                 onClick={handleCollection}
                 disabled={collectionRunning || collectionStarting}
-                aria-label={isTender ? "جمع‌آوری مناقصه‌ها" : "جمع‌آوری داده"}
+                aria-label={"به‌روزرسانی " + collectionLabel}
               >
                 {collectionRunning || collectionStarting ? (
                   <LoaderCircle size={16} className="spin" />
@@ -1205,9 +1194,7 @@ export default function Dashboard({ kind }) {
                 <span>
                   {collectionRunning || collectionStarting
                     ? "در حال اجرا..."
-                    : isTender
-                      ? "جمع‌آوری مناقصه‌ها"
-                      : "جمع‌آوری داده"}
+                    : "به‌روزرسانی " + collectionLabel}
                 </span>
               </button>
               <span
@@ -1350,6 +1337,14 @@ export default function Dashboard({ kind }) {
           onSort={handleSort}
           headerActions={
             <div className="table-export-actions">
+              <TargetedCollectionControl
+                key={JSON.stringify([kind, collectionGroup, scopedCategories])}
+                scopeLabel={isTender ? collectionLabel : [
+                  GROUP_LABELS[collectionGroup],
+                  isClearance ? collectionLabel : auctionCategory === "all"
+                    ? "همهٔ انواع مزایده" : CATEGORY_LABELS[auctionCategory],
+                ].join(" · ")}
+              />
               {isTender && prioritizeGolestan && (
                 <span className="table-priority-count">
                   <strong>{formatNumber(result.golestan_count || 0)}</strong> آگهی گلستان در نتایج فعلی

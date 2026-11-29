@@ -625,15 +625,15 @@ def _collect_centralboard(
                 category=category,
                 phase="collecting",
                 current_page=completed,
-                total_pages=total_pages,
+                total_pages=last - start_page + 1,
                 pages_completed=completed,
                 records_fetched=total_fetched,
                 records_total=total_records,
-                progress_percent=int(85 * completed / max(total_pages, 1)),
+                progress_percent=int(85 * completed / (last - start_page + 1)),
                 resumable=False,
                 resume_page=None,
                 resume_records_saved=0,
-                message=f"دریافت {completed} از {total_pages} صفحه {group}/{category}",
+                message=f"دریافت {completed} از {last - start_page + 1} صفحه {group}/{category}",
             )
             if page < last and delay:
                 time.sleep(delay)
