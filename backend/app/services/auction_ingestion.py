@@ -231,6 +231,7 @@ def import_auction_pages(
     *,
     incomplete_reason: str | None = None,
     publication_filter=None,
+    known_auction_ids: set[tuple[str, str]] | None = None,
 ) -> dict[str, int]:
     group = resolve_collection_group(category, collection_group)
     if category not in AUCTION_CATEGORIES:
@@ -268,6 +269,11 @@ def import_auction_pages(
                     continue
                 if publication_filter is not None and not publication_filter(item["site_show_start_at"] or item["publish_start_at"]):
                     continue
+                if known_auction_ids is not None:
+                    identity = (item["source"], item["source_party_id"])
+                    if identity in known_auction_ids:
+                        continue
+                    known_auction_ids.add(identity)
                 if item["has_keyword_match"]:
                     totals["matched"] += 1
                 stmt = insert(Auction).values(**item)

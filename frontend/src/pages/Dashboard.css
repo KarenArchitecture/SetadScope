@@ -157,7 +157,7 @@
 .notice-banner strong { color: #76521f; font-size: 12px; }
 .notice-banner p { margin: 5px 0 0; color: #94794f; font-size: 11px; line-height: 1.8; }
 
-.stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px; }
+.stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px; }
 .stat-card {
   min-width: 0;
   display: flex;
@@ -1582,22 +1582,32 @@ html:has(.detail-modal[open]) { overflow-y: hidden; }
 
 .auction-scope__option {
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  align-items: stretch;
 }
 
-.auction-scope__options .auction-scope__refresh {
+.auction-scope__option[data-refresh="true"] {
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+}
+
+.auction-scope__option[data-refresh="true"] > button {
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink);
+}
+
+.auction-scope__option[data-refresh="true"] > .auction-scope__refresh {
   width: 34px;
   padding: 0;
-  color: var(--accent);
-  background: var(--surface);
 }
 
-.auction-scope__options .auction-scope__refresh:hover:not(:disabled) {
-  background: var(--accent-soft);
+.auction-scope__option > .auction-scope__refresh:hover:not(:disabled) {
+  background: rgb(0 0 0 / .10);
 }
 
-.auction-scope__options .auction-scope__refresh:disabled {
+.auction-scope__option > .auction-scope__refresh:disabled {
   opacity: .5;
   cursor: default;
 }

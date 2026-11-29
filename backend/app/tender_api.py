@@ -130,6 +130,7 @@ def tender_archive_stats(db: Session) -> dict[str, int]:
     return {
         "total": db.scalar(select(func.count(Tender.id))) or 0,
         "matched_total": db.scalar(select(func.count(Tender.id)).where(Tender.has_keyword_match.is_(True))) or 0,
+        "golestan_total": db.scalar(select(func.count(Tender.id)).where(Tender.province == "گلستان")) or 0,
         "province_count": db.scalar(
             select(func.count(func.distinct(Tender.province))).where(Tender.province.is_not(None))
         ) or 0,

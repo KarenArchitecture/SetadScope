@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  Building2,
   CheckCircle2,
   CircleDollarSign,
   FileText,
@@ -444,7 +443,7 @@ function AuctionScopeFilters({
           >
             {[{ key: "all", label: "همه" }, ...AUCTION_CATEGORIES].map(
               ({ key, label }) => (
-                <div className="auction-scope__option" key={key}>
+                <div className="auction-scope__option" key={key} data-refresh={key !== "all" && category === key}>
                   <button type="button" aria-pressed={category === key}
                     onClick={() => onCategoryChange(key)}>{label}</button>
                   {key !== "all" && category === key && (
@@ -810,12 +809,6 @@ export default function Dashboard({ kind }) {
     };
   }, [collectionScopeKey, collectionLabel, loadPage]);
 
-  const provinceCount = new Set(
-    result.items.map((item) => item.province).filter(Boolean),
-  ).size;
-  const organizationCount = new Set(
-    result.items.map((item) => item.organization).filter(Boolean),
-  ).size;
   const fourthStat = isTender
     ? new Set(result.items.map((item) => item.type_name).filter(Boolean)).size
     : auctionCategory === "clearance"
@@ -1319,19 +1312,11 @@ export default function Dashboard({ kind }) {
           />
           <StatCard
             icon={MapPin}
-            label="استان در کل آرشیو"
-            value={provinceCount}
-            hint="تعداد استان‌های متمایز در آرشیو"
-            archiveValue={archiveStats.province_count}
+            label="آگهی‌های استان"
+            value={result.items.filter((item) => item.province === "گلستان").length}
+            hint="آگهی‌های استان گلستان در آرشیو منتخب"
+            archiveValue={archiveStats.golestan_total ?? 0}
             tone="violet"
-          />
-          <StatCard
-            icon={Building2}
-            label="سازمان در کل آرشیو"
-            value={organizationCount}
-            hint="تعداد سازمان‌های متمایز در آرشیو"
-            archiveValue={archiveStats.organization_count}
-            tone="teal"
           />
           <StatCard
             icon={CheckCircle2}

@@ -350,6 +350,7 @@ def run_collection_job(
 
         raw_dir = None
         date_filter = None
+        known_auction_ids = None
         if strategy in {"incremental", "recent", "custom"}:
             lower = datetime.fromisoformat(operation["publication_from"]) if operation.get("publication_from") else None
             upper = datetime.fromisoformat(operation["publication_to"]) if operation.get("publication_to") else None
@@ -360,10 +361,11 @@ def run_collection_job(
                             Tender.source == TENDER_SOURCE,
                         ))
                     else:
-                        lower = session.scalar(select(func.max(ORDER_FIELDS["announcement_at"])).where(
-                            Auction.collection_group == group, Auction.category == category,
-                        ))
-            def date_filter(value):
+                        known_auction_ids = set(session.execute(select(
+                            Auction.source, Auction.source_party_id,
+                        ).where(Auction.collection_group == group, Auction.category == category)).tuples())
+
+            def publication_matches(value):
                 if lower is None and upper is None:
                     return True
                 if value is None or (upper is not None and value > upper):
@@ -371,6 +373,8 @@ def run_collection_job(
                 if lower is None:
                     return True
                 return value > lower if strategy == "incremental" else value >= lower
+
+            date_filter = publication_matches
 
             # The source adapters do not guarantee publication order across pages.
             # Read through the available pages and filter before upserting.
@@ -507,6 +511,7 @@ def run_collection_job(
                     progress_callback=report_import_progress,
                     collection_group=group,
                     incomplete_reason=reason if incomplete else None,
+                    known_auction_ids=known_auction_ids,
                     **import_options,
                 )
 
@@ -927,6 +932,9 @@ def auction_archive_stats(
     matched_total = db.scalar(
         select(func.count(Auction.id)).where(*scope, Auction.has_keyword_match.is_(True))
     ) or 0
+    golestan_total = db.scalar(
+        select(func.count(Auction.id)).where(*scope, Auction.province == "گلستان")
+    ) or 0
     provinces = db.scalar(
         select(func.count(func.distinct(Auction.province))).where(*scope, Auction.province.is_not(None))
     ) or 0
@@ -943,6 +951,7 @@ def auction_archive_stats(
         "total": total,
         "matched_total": matched_total,
         "province_count": provinces,
+        "golestan_total": golestan_total,
         "city_count": cities,
         "organization_count": organizations,
         "published_count": published,
