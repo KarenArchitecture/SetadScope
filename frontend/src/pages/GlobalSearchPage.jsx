@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search as SearchIcon } from "lucide-react";
 import ListingTable from "../components/ListingTable";
-import GolestanPriorityToggle from "../components/GolestanPriorityToggle";
 import ExcelExportButton from "../components/ExcelExportButton";
 import FiltersPanel from "../components/FiltersPanel";
 import useListingFilters from "../hooks/useListingFilters";
@@ -358,7 +357,6 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
                   <span className="table-selection-count">{formatNumber(selectedRows.length)} ردیف انتخاب شده</span>
                   {hasSelectionOutsidePage && <button type="button" className="table-selection-clear" onClick={() => setSelectedRows([])}>پاک کردن همهٔ انتخاب‌ها</button>}
                 </>}
-                <GolestanPriorityToggle enabled={prioritizeGolestan} onToggle={() => setPrioritizeGolestan((current) => !current)} />
                 <ExcelExportButton
                   href={exportHref}
                   method={selectedExportBody ? "POST" : "GET"}
@@ -370,6 +368,8 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
             }
             advancedSearch={
               <FiltersPanel
+              prioritizeGolestan={prioritizeGolestan}
+              onToggleGolestan={() => setPrioritizeGolestan((current) => !current)}
                 kind={activeType?.page ?? "all"}
                 options={result.filter_options || {}}
                 showCollection={activeType?.showCollection ?? true}

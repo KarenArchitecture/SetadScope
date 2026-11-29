@@ -21,7 +21,6 @@ import {
   listingQueryParams,
   auctionBatchOperation,
 } from "../services/api";
-import GolestanPriorityToggle from "../components/GolestanPriorityToggle";
 import ListingTable from "../components/ListingTable";
 import CollectionRunButton from "../components/CollectionRunButton";
 import CollectionWait from "../components/CollectionWait";
@@ -1420,7 +1419,6 @@ export default function Dashboard({ kind }) {
                   )}
                 </>
               )}
-              <GolestanPriorityToggle enabled={prioritizeGolestan} onToggle={() => setPrioritizeGolestan((current) => !current)} />
               <ExcelExportButton
                 href={exportHref}
                 method={selectedExportBody ? "POST" : "GET"}
@@ -1436,6 +1434,8 @@ export default function Dashboard({ kind }) {
           }
           advancedSearch={
             <FiltersPanel
+              prioritizeGolestan={prioritizeGolestan}
+              onToggleGolestan={() => setPrioritizeGolestan((current) => !current)}
               kind={kind}
               options={result.filter_options || {}}
               {...filterPanel}

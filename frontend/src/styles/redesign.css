@@ -859,3 +859,17 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
     white-space: nowrap;
   }
 }
+
+/* The disclosure covers the header around the independent quick filters. */
+.data-panel > .filters-panel .filters-panel__header { position: relative; }
+.data-panel > .filters-panel .filters-panel__toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+.data-panel > .filters-panel .filters-panel__quick-actions { pointer-events: none; }
+.data-panel > .filters-panel .filters-panel__quick-actions > * {
+  position: relative;
+  pointer-events: auto;
+}

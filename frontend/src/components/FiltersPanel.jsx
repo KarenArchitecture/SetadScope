@@ -1,5 +1,6 @@
-import { CalendarDays, ChevronDown, Filter, RotateCcw } from "lucide-react";
+import { CalendarDays, ChevronDown, Filter, RotateCcw, Tags } from "lucide-react";
 import DeadlineStatusSelect from "./DeadlineStatusSelect";
+import GolestanPriorityToggle from "./GolestanPriorityToggle";
 import JalaliDatePicker from "./JalaliDatePicker";
 
 function displayState(value) {
@@ -21,6 +22,8 @@ function FilterField({ label, children, className = "" }) {
 
 export default function FiltersPanel({
   kind,
+  prioritizeGolestan,
+  onToggleGolestan,
   showCollection = false,
   filters,
   options,
@@ -67,7 +70,6 @@ export default function FiltersPanel({
             </span>
           </span>
           <span className="filters-panel__toggle-action">
-            {isOpen ? "بستن جست‌وجو" : "نمایش جست‌وجو"}
             <ChevronDown className={isOpen ? "filters-panel__chevron filters-panel__chevron--open" : "filters-panel__chevron"} size={17} />
           </span>
         </button>
@@ -78,8 +80,9 @@ export default function FiltersPanel({
             aria-pressed={matchedOnly}
             onClick={() => onMatchedOnlyChange(!matchedOnly)}
           >
-            آگهی‌های مرتبط
+            <Tags size={15} aria-hidden="true" /> آگهی‌های مرتبط
           </button>
+          <GolestanPriorityToggle enabled={prioritizeGolestan} onToggle={onToggleGolestan} />
           <label className="filters-panel__match">
             <input
               type="checkbox"

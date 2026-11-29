@@ -15,13 +15,15 @@ export const listingTypes = [
     Details: DetailModal, getDetails: getTenderById, showCollection: false,
     showDocumentsDeadline: true, excludedFilters: ["collection_group", "price_min", "price_max"],
   },
+  {
+    key: "clearance", page: "clearance", path: "/clearance", title: "حراج",
+    label: "حراج", icon: Hammer, badgeIcon: Hammer, Page: Dashboard,
+    Details: DetailModal, getDetails: getAuctionById, showCollection: true,
+    excludedFilters: ["type_name", "documents_deadline_from", "documents_deadline_to"],
+  },
 ];
 
-// Clearance shares the auction API record type, but has its own dashboard.
-export const dashboardListings = [
-  ...listingTypes,
-  { page: "clearance", path: "/clearance", title: "حراج", icon: Hammer, Page: Dashboard },
-];
+export const dashboardListings = listingTypes;
 
 export const defaultListing = listingTypes[0];
 export const listingByKey = Object.fromEntries(listingTypes.map((listing) => [listing.key, listing]));

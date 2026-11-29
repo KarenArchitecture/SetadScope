@@ -1,5 +1,5 @@
 """Types available in the unified notice index and their SQL projections."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 from sqlalchemy import DateTime, Numeric, String, Text, cast, func, literal, select
@@ -8,9 +8,9 @@ from sqlalchemy.sql import Select
 from app.db.models import Auction, Tender
 
 
-def auction_rows() -> Select:
+def auction_rows(record_type: str = "auction") -> Select:
     return select(
-        literal("auction").label("record_type"),
+        literal(record_type).label("record_type"),
         Auction.id.label("record_id"),
         Auction.source.label("source"),
         Auction.collection_group.label("collection_group"),
@@ -32,7 +32,7 @@ def auction_rows() -> Select:
         Auction.base_total_price.label("base_total_price"),
         Auction.money_unit.label("money_unit"),
         Auction.has_keyword_match.label("has_keyword_match"),
-    )
+    ).where(Auction.category == "clearance" if record_type == "clearance" else Auction.category.is_distinct_from("clearance"))
 
 
 def tender_rows() -> Select:
@@ -92,3 +92,9 @@ LISTING_TYPES = {
         Tender.city,
     )),
 }
+
+
+LISTING_TYPES["clearance"] = replace(
+    LISTING_TYPES["auction"], count_key="clearance", label="حراج",
+    project=lambda: auction_rows("clearance"),
+)
