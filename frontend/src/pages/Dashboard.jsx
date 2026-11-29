@@ -163,8 +163,11 @@ function StatCard({
   archiveValue,
   pageLabel = "در صفحه جاری",
   tone = "blue",
+  prioritizeFilteredCount = false,
 }) {
   const archiveCount = archiveValue === undefined ? value : archiveValue;
+  const primaryCount = prioritizeFilteredCount ? value : archiveCount;
+  const secondaryCount = prioritizeFilteredCount ? archiveCount : value;
 
   return (
     <article className="stat-card">
@@ -174,10 +177,10 @@ function StatCard({
       <div className="stat-card__content">
         <span className="stat-card__label">{label}</span>
         <strong className="stat-card__value">
-          {formatNumber(archiveCount)}
+          {formatNumber(primaryCount)}
         </strong>
         <span className="stat-card__page-count">
-          {pageLabel}: {formatNumber(value)}
+          {pageLabel}: {formatNumber(secondaryCount)}
         </span>
         <span className="stat-card__hint">{hint}</span>
       </div>
@@ -387,20 +390,16 @@ function AuctionScopeFilters({
     <section className="auction-scope" aria-labelledby="auction-scope-title">
       <h2 className="auction-scope__title" id="auction-scope-title">
         <SlidersHorizontal size={17} aria-hidden="true" />
-        {isClearance ? "محدودهٔ حراج" : "محدودهٔ مزایده‌ها"}
+        منبع آگهی
       </h2>
       <div className="auction-scope__row">
         <div className="auction-scope__description">
           <h3 id="auction-scope-group">مجموعه آگهی</h3>
-          <p id="auction-scope-group-hint">
-            یک مجموعه یا هر دو مجموعه را انتخاب کنید.
-          </p>
         </div>
         <div
           className="auction-scope__options"
           role="group"
           aria-labelledby="auction-scope-group"
-          aria-describedby="auction-scope-group-hint"
         >
           {AUCTION_GROUPS.map(({ key, label }) => (
             <button
@@ -418,15 +417,11 @@ function AuctionScopeFilters({
         <div className="auction-scope__row">
           <div className="auction-scope__description">
             <h3 id="auction-scope-category">نوع مزایده</h3>
-            <p id="auction-scope-category-hint">
-              یک نوع مزایده یا «همه» را انتخاب کنید.
-            </p>
           </div>
           <div
             className="auction-scope__options"
             role="group"
             aria-labelledby="auction-scope-category"
-            aria-describedby="auction-scope-category-hint"
           >
             {[{ key: "all", label: "همه" }, ...AUCTION_CATEGORIES].map(
               ({ key, label }) => (
@@ -1253,9 +1248,10 @@ export default function Dashboard({ kind }) {
         <section className="stats-grid">
           <StatCard
             icon={isTender ? FileText : Gavel}
-            label="رکورد در کل آرشیو"
+            label="نتایج با فیلتر فعلی"
             value={result.total}
-            pageLabel="نتایج با فیلتر فعلی"
+            pageLabel="تعداد داده‌ها در کل آرشیو منتخب"
+            prioritizeFilteredCount
             hint={
               isTender
                 ? "مجموع تمام مناقصه‌های ذخیره‌شده"
