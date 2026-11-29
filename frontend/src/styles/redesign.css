@@ -346,13 +346,11 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .stat-card__hint, .stat-card__archive { color: var(--text-muted); font-size: 11px; }
 .data-panel__header h2, .settings-card__heading h2 { color: var(--text-primary); font-size: 19px; }
 .raw-tag { color: var(--accent); background: var(--accent-soft); font-size: 11px; }
-.table-wrap { overflow-x: auto; width: 100%; scrollbar-color: var(--border) transparent; }
 .auction-table { width: 100%; color: var(--text-primary); }
 .auction-table thead { background: var(--surface-soft); }
-.auction-table th { padding: 14px; color: var(--text-secondary); font-size: 13px; }
-.auction-table td { padding: 14px; color: var(--text-secondary); font-size: 14px; border-color: var(--border); }
+.auction-table th { padding: 12px 8px; color: var(--text-secondary); font-size: 13px; }
+.auction-table td { padding: 12px 8px; color: var(--text-secondary); font-size: 14px; border-color: var(--border); }
 .auction-table tbody tr:hover { background: var(--surface-hover); }
-.auction-title-cell { min-width: 220px; max-width: 460px; }
 .auction-title-cell strong { color: var(--text-primary); font-size: 14px; line-height: 1.8; }
 .auction-title-cell span { color: var(--text-muted); font-size: 11px; }
 .date-cell { font-size: 12px !important; }
@@ -360,8 +358,7 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .deadline-cell span { color: var(--text-muted); font-size: 11px; }
 .table-sort { font-size: inherit; }
 .table-sort:hover, .table-sort--active { color: var(--accent); }
-.row-action { color: var(--accent); font-size: 12px; }
-.row-action:hover { color: var(--accent-hover); }
+.row-action:enabled:hover { color: var(--accent-hover); }
 .state-pill { color: var(--text-secondary); background: var(--surface-hover); font-size: 11px; }
 .state-pill--published { color: #4ba67f; background: #4ba67f18; }
 .table-message { color: var(--text-muted) !important; font-size: 13px; }
@@ -519,8 +516,6 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .page-heading { flex-wrap: wrap; }
   .page-heading__actions { justify-content: flex-start; align-items: stretch; }
   .page-heading__actions .button { flex: 1; }
-  .auction-table th, .auction-table td { padding: 11px; }
-  .auction-title-cell { min-width: 185px; }
   .filters-panel__body { padding: 13px; }
   .filters-panel__toggle-copy strong { font-size: 13px; }
   .filters-panel__toggle-copy small { font-size: 11px; }

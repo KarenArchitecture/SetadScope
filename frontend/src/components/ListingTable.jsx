@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowUp, ChevronLeft, ChevronRight, LoaderCircle, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, Link2, LoaderCircle, Search, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 function formatNumber(value) {
@@ -111,7 +111,7 @@ export default function ListingTable({
               {columns.map((column) => {
                 const active = sortBy === column.sortKey;
                 return (
-                  <th key={column.key}>
+                  <th key={column.key} className={column.key === "title" ? "table-title-column" : undefined}>
                     {column.sortable ? (
                       <button
                         type="button"
@@ -130,7 +130,7 @@ export default function ListingTable({
                   </th>
                 );
               })}
-              <th><span className="sr-only">جزئیات</span></th>
+              <th className="table-actions-cell"><span className="sr-only">عملیات</span></th>
             </tr>
           </thead>
           <tbody>
@@ -158,15 +158,21 @@ export default function ListingTable({
                 </td>}
                 {columns.map((column) => (
                   <td key={column.key} className={column.className || ""}>
+                    <span className="table-cell-label" aria-hidden="true">{column.label}</span>
                     {column.render
                       ? column.render(item)
                       : (item[column.key] ?? "—")}
                   </td>
                 ))}
-                <td>
-                  <button className="row-action" onClick={() => onDetails(item.id, item)}>
-                    جزئیات <ArrowLeft size={14} />
-                  </button>
+                <td className="table-actions-cell">
+                  <div className="table-row-actions">
+                    <button type="button" className="row-action" onClick={() => onDetails(item.id, item)} aria-label="مشاهده جزئیات" title="مشاهده جزئیات">
+                      <Eye size={16} aria-hidden="true" />
+                    </button>
+                    <button type="button" className="row-action" disabled aria-label="لینک آگهی" title="لینک آگهی">
+                      <Link2 size={16} aria-hidden="true" />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
