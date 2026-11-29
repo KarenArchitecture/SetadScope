@@ -7,7 +7,7 @@ function formatNumber(value) {
 }
 
 function openSetadAuction(item) {
-  if (!item.auction_id) return;
+  if (!supportsSetadAuctionDetails(item)) return;
 
   // Setad opens auction details with this form POST from welcome.action.
   // A fresh page flow starts at conversation 1, as captured in the HAR.
@@ -31,6 +31,12 @@ function openSetadAuction(item) {
   document.body.appendChild(form);
   form.submit();
   form.remove();
+}
+
+function supportsSetadAuctionDetails(item) {
+  return item.collection_group === "executive_agencies"
+    && item.category !== "clearance"
+    && Boolean(item.auction_id);
 }
 
 export default function ListingTable({
@@ -207,10 +213,12 @@ export default function ListingTable({
                     <button
                       type="button"
                       className="row-action"
-                      disabled={!item.auction_id}
+                      disabled={!supportsSetadAuctionDetails(item)}
                       onClick={() => openSetadAuction(item)}
                       aria-label="لینک آگهی در سامانه ستاد"
-                      title={item.auction_id ? "مشاهده آگهی در سامانه ستاد" : "شناسه آگهی منبع موجود نیست"}
+                      title={supportsSetadAuctionDetails(item)
+                        ? "مشاهده آگهی در سامانه ستاد"
+                        : "لینک مستقیم این منبع در دسترس نیست"}
                     >
                       <Link2 size={16} aria-hidden="true" />
                     </button>
