@@ -188,12 +188,12 @@ function StatCard({
   );
 }
 
-function CollectionProgress({ state, kind, onDismiss, onRetry, retrying = false }) {
+function CollectionProgress({ state, kind, onDismiss, onStop, onRetry, retrying = false, stopping = false }) {
   if (!state || state.status === "idle") return null;
 
   const isBatch = state.kind === "auction_batch";
   const active = ACTIVE_STATES.has(state.status);
-  const finished = ["completed", "completed_with_errors", "failed"].includes(state.status);
+  const finished = ["completed", "completed_with_errors", "failed", "cancelled"].includes(state.status);
   const percent = Math.max(
     0,
     Math.min(
@@ -210,6 +210,7 @@ function CollectionProgress({ state, kind, onDismiss, onRetry, retrying = false 
       completed: "با موفقیت تکمیل شد",
       completed_with_errors: "جمع‌آوری با خطا پایان یافت",
       failed: "اجرای ناموفق",
+      cancelled: "جمع‌آوری متوقف شد",
       importing: "در حال ذخیره در پایگاه داده",
       running: "در حال به‌روزرسانی بخش",
     }[state.status] || "در حال دریافت از سامانه ستاد");
@@ -235,7 +236,18 @@ function CollectionProgress({ state, kind, onDismiss, onRetry, retrying = false 
         <span className="collection-progress__percent">
           {formatNumber(percent)}٪
         </span>
-        {finished && (
+        {active ? (
+          <button
+            type="button"
+            className="collection-progress__dismiss"
+            onClick={onStop}
+            disabled={stopping}
+            aria-label="توقف جمع‌آوری"
+            title={stopping ? "در حال توقف…" : "توقف جمع‌آوری"}
+          >
+            <X size={14} />
+          </button>
+        ) : finished && (
           <button
             type="button"
             className="collection-progress__dismiss"
@@ -1222,6 +1234,15 @@ export default function Dashboard({ kind }) {
           <CollectionProgress
             state={collectionState}
             kind={kind}
+            onStop={async () => {
+              try {
+                await collectionOperation(collectionScopeKey, "stop");
+                notifyToast("info", "درخواست توقف جمع‌آوری ثبت شد.");
+              } catch (error) {
+                notifyToast("error", error.response?.data?.detail || "توقف جمع‌آوری ناموفق بود.");
+              }
+            }}
+            stopping={collectionState.stop_requested}
             onRetry={handleCollection}
             retrying={collectionStarting}
             onDismiss={() => {
@@ -1303,7 +1324,6 @@ export default function Dashboard({ kind }) {
                   ? "فهرست همه مزایده‌ها"
                   : "فهرست مزایده‌های " + CATEGORY_LABELS[selectedCategory]
           }
-          tag="داده قابل فیلتر"
           columns={columns}
           items={result.items}
           loading={loading}

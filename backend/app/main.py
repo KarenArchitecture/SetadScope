@@ -1107,6 +1107,23 @@ def start_collection_operation(
     return start_operation(background_tasks, scope)
 
 
+@app.post("/api/collection/operations/{scope}/stop")
+def stop_collection_operation(scope: Scope):
+    if scope == "targeted":
+        raise HTTPException(422, "دریافت بازه‌ای برای منابع ستاد تأیید نشده است.")
+    batch_key = scope if scope in {"global", "full"} else f"section:{scope}"
+    with collection_lock:
+        state = collection_states.get(batch_key)
+        if state is None or state.get("status") != "running":
+            raise HTTPException(409, "این عملیات فعال نیست یا قبلاً پایان یافته است.")
+        state["stop_requested"] = True
+        state["message"] = "درخواست توقف ثبت شد؛ منبع جاری متوقف می‌شود."
+        process = quick_processes.get(state.get("current_source_key"))
+        if process and process.poll() is None:
+            process.terminate()
+        return dict(state)
+
+
 @app.get("/api/collection/operations/history")
 def collection_operation_history(
     limit: Annotated[int, Query(ge=1, le=100)] = 25, db: Session = Depends(get_db),

@@ -19,6 +19,7 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
   const [state, setState] = useState(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [failuresOpen, setFailuresOpen] = useState(false);
   const [dismissedRun, setDismissedRun] = useState(null);
   const [startedHere, setStartedHere] = useState(false);
@@ -32,7 +33,7 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
     Math.min(100, Number(state?.overall_progress_percent ?? state?.progress_percent ?? 0)),
   );
   const showStatus = isRunning
-    || (["completed_with_errors", "failed"].includes(state?.status) && dismissedRun !== runId)
+    || (["completed_with_errors", "failed", "cancelled"].includes(state?.status) && dismissedRun !== runId)
     || (
       startedHere
       && ["completed", "completed_with_errors"].includes(state?.status)
@@ -103,6 +104,20 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
     }
   }
 
+  async function handleStop() {
+    if (stopping) return;
+    setStopping(true);
+    try {
+      const next = await collectionOperation(fullScan ? "full" : "global", "stop");
+      setState(next);
+      notifyToast("info", "درخواست توقف عملیات ثبت شد.");
+    } catch (error) {
+      notifyToast("error", error.response?.data?.detail || "توقف عملیات ناموفق بود.");
+    } finally {
+      setStopping(false);
+    }
+  }
+
   return (
     <>
       <div className={"global-collection-control" + (fullScan ? " global-collection-control--settings" : "")}>
@@ -154,9 +169,11 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
                     ? state.current_source_label || "در حال آماده‌سازی منبع..."
                     : state.status === "completed_with_errors"
                       ? "بروزرسانی تمام شد؛ بعضی منابع ناموفق بودند"
+                      : state.status === "cancelled"
+                        ? "عملیات متوقف شد"
                       : state.status === "failed"
                         ? "عملیات ناموفق بود"
-                        : "تمام منابع با موفقیت به‌روزرسانی شدند"}
+                      : "تمام منابع با موفقیت به‌روزرسانی شدند"}
                 </strong>
               </div>
               <span className="global-collection-control__percent">{formatNumber(progress)}٪</span>
@@ -180,7 +197,7 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
             </div>
 
             <p className="global-collection-control__message">
-              {isRunning ? state.current_message || state.message : state.message}
+              {isRunning ? (stopping ? "در حال توقف عملیات…" : state.current_message || state.message) : state.message}
             </p>
             {state.page_limit_per_source && <p className="global-collection-control__message">
               تا {formatNumber(state.page_limit_per_source)} صفحهٔ اول از هر منبع بررسی می‌شود.
@@ -212,7 +229,18 @@ export default function GlobalCollectionControl({ apiOnline, fullScan = false })
                     {" (" + formatNumber(failedSources.length) + ")"}
                   </button>
                 )}
-                {!isRunning && (
+                {isRunning ? (
+                  <button
+                    type="button"
+                    className="global-collection-control__icon-button"
+                    onClick={handleStop}
+                    disabled={stopping}
+                    aria-label="توقف جمع‌آوری سراسری"
+                    title={stopping ? "در حال توقف…" : "توقف عملیات"}
+                  >
+                    {stopping ? <LoaderCircle size={15} className="spin" /> : <X size={15} />}
+                  </button>
+                ) : (
                   <button
                     type="button"
                     className="global-collection-control__icon-button"

@@ -1697,6 +1697,10 @@ html:has(.detail-modal[open]) { overflow-y: hidden; }
   background: #fff7f7;
   transform: translateY(-1px);
 }
+.collection-progress__dismiss:disabled {
+  opacity: .55;
+  cursor: wait;
+}
 
 @media (max-width: 720px) {
   .data-panel__header {

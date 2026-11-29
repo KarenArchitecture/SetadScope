@@ -9,7 +9,6 @@ function formatNumber(value) {
 export default function ListingTable({
   eyebrow,
   title,
-  tag = "داده خام",
   columns,
   items,
   loading,
@@ -60,7 +59,6 @@ export default function ListingTable({
         </div>
         <div className="data-panel__header-actions">
           {headerActions}
-          <span className="raw-tag">{tag}</span>
         </div>
       </div>
 

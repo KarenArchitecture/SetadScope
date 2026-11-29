@@ -41,7 +41,6 @@ export default function QuickActions({ visible }) {
   const exportReady = state?.status === "completed";
   const partial = state?.status === "completed_with_errors";
   const starting = useRef(false);
-  const confirmation = useRef(null);
 
   useEffect(() => {
     if (!job?.id || terminal) return;
@@ -95,13 +94,9 @@ export default function QuickActions({ visible }) {
     }
   }, [stopping, terminal]);
 
-  async function close(confirmed = false) {
+  async function close() {
     if (starting.current || stopping) return;
     if (job && !exportDone && !["cancelled", "failed", "completed_with_errors"].includes(state?.status)) {
-      if (confirmed !== true) {
-        confirmation.current.showModal();
-        return;
-      }
       if (!terminal) {
         setStopping(true);
         try {
@@ -123,7 +118,9 @@ export default function QuickActions({ visible }) {
         </button>)}</div></section>}
     {mini && action && <button className="quick-mini" onClick={restore}>{action.title} · {fa(state?.overall_progress_percent)}٪</button>}
     <dialog ref={modal} aria-labelledby="quick-title" onCancel={e => { e.preventDefault(); close(); }}>
-      <button className="quick-close" disabled={starting.current || stopping} onClick={close} aria-label="بستن"><X size={18}/></button>
+      <button className="quick-close" disabled={starting.current || stopping} onClick={close}
+        aria-label={terminal ? "بستن" : "توقف جمع‌آوری"}
+        title={terminal ? "بستن" : "توقف جمع‌آوری"}><X size={18}/></button>
       <button className="quick-close" onClick={() => { modal.current.close(); setMini(true); }} aria-label="کوچک کردن"><Minus size={18}/></button>
       <h2 id="quick-title">{action?.title}</h2>
       <p role="status">{error || (stopping && "در حال توقف عملیات…") || state?.message || "در حال شروع عملیات…"}</p>
@@ -140,12 +137,5 @@ export default function QuickActions({ visible }) {
             + (action.source === "search" ? "" : "&matched_only=false")}
           filename={action.title + ".xlsx"} />}
     </dialog>
-    <dialog ref={confirmation} aria-labelledby="quick-stop-title">
-      <h2 id="quick-stop-title">عملیات متوقف شود؟</h2>
-      <p>{action?.title}</p>
-      <div className="quick-confirm-actions">
-        <button className="button button--secondary" autoFocus onClick={() => confirmation.current.close()}>ادامهٔ عملیات</button>
-        <button className="button button--primary" onClick={() => { confirmation.current.close(); close(true); }}>توقف عملیات</button>
-      </div>
-    </dialog></div>;
+    </div>;
 }
