@@ -38,9 +38,14 @@ New-Item -ItemType Directory -Path $SitePackages -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $Stage "frontend_dist") -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $Stage "data") -Force | Out-Null
 
-$RuntimeZip = Join-Path $env:TEMP "setadscope-python-embed-$PythonVersion.zip"
-$RuntimeUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip"
-Write-Host "Downloading official Python $PythonVersion embeddable runtime..."
+# Python 3.12.10 is the final Python 3.12 release that provides an official
+# Windows embeddable package. Later 3.12 security releases are source-only.
+# The embeddable runtime and build interpreter share the stable CPython 3.12 ABI.
+$EmbeddedRuntimeVersion = "3.12.10"
+$RuntimeZip = Join-Path $env:TEMP "setadscope-python-embed-$EmbeddedRuntimeVersion.zip"
+$RuntimeUrl = "https://www.python.org/ftp/python/$EmbeddedRuntimeVersion/python-$EmbeddedRuntimeVersion-embed-amd64.zip"
+Write-Host "Build interpreter: Python $PythonVersion"
+Write-Host "Downloading official Python $EmbeddedRuntimeVersion embeddable runtime..."
 Invoke-WebRequest -Uri $RuntimeUrl -OutFile $RuntimeZip
 Expand-Archive -Path $RuntimeZip -DestinationPath $Runtime -Force
 
