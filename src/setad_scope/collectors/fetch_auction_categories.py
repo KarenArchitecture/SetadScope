@@ -54,10 +54,7 @@ def category_raw_dir(collection_group: str, category: str) -> Path:
 def create_session(category: str, collection_group: str | None = None) -> requests.Session:
     source = source_for(category, collection_group)
     session = requests.Session()
-    # Ignore HTTP(S)_PROXY / ALL_PROXY environment variables. This mirrors the
-    # known-good collector route and avoids unexpected application proxies.
-    session.trust_env = False
-    session.proxies.clear()
+    # Respect the user's configured system/environment proxy (including VPN clients).
     session.headers.update({
         "User-Agent": "Mozilla/5.0 (compatible; SetadScope/0.6; public information monitoring)",
         "Accept": "application/json, text/javascript, */*;q=0.01",
@@ -782,9 +779,7 @@ def collect(
     )
 
     active_session = session or create_session(category, group)
-    if isinstance(active_session, requests.Session):
-        active_session.trust_env = False
-        active_session.proxies.clear()
+    # Keep requests.Session defaults so configured system/environment proxies are honored.
     if source.adapter == "centralboard":
         return _collect_centralboard(
             active_session,
