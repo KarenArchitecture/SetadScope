@@ -328,6 +328,7 @@ def run_collection_job(
 
     output_lines: deque[str] = deque(maxlen=100)
     retry_signal_dir = None
+    boundary_dir = None
     try:
         project_root = Path(__file__).resolve().parents[2]
         env = os.environ.copy()
@@ -356,27 +357,26 @@ def run_collection_job(
         if strategy in {"incremental", "recent", "custom"}:
             lower = datetime.fromisoformat(operation["publication_from"]) if operation.get("publication_from") else None
             upper = datetime.fromisoformat(operation["publication_to"]) if operation.get("publication_to") else None
-            anchor = None
+            known_ids = None
             if strategy == "incremental":
                 with SessionLocal() as session:
                     if kind == "tenders":
-                        anchor = session.scalar(select(Tender.source_tender_id).where(
-                            Tender.source == TENDER_SOURCE,
-                        ).order_by(Tender.public_notification_at.desc().nulls_last(), Tender.id).limit(1))
                         known_tender_ids = set(session.scalars(select(Tender.source_tender_id).where(
                             Tender.source == TENDER_SOURCE,
                         )))
                     else:
                         scope = (Auction.collection_group == group, Auction.category == category)
-                        anchor = session.scalar(select(Auction.source_party_id).where(*scope).order_by(
-                            ORDER_FIELDS["announcement_at"].desc().nulls_last(), Auction.id,
-                        ).limit(1))
                         known_auction_ids = set(session.execute(select(
                             Auction.source, Auction.source_party_id,
                         ).where(*scope)).tuples())
-            env["SETADSCOPE_SCAN_BOUNDARY"] = json.dumps({
-                "anchor": anchor, "lower": lower.isoformat() if lower else None,
-            })
+                known_ids = known_tender_ids if kind == "tenders" else known_auction_ids
+            boundary_config = {"lower": lower.isoformat() if lower else None}
+            if known_ids:
+                boundary_dir = tempfile.TemporaryDirectory(prefix="setad-boundary-")
+                known_path = Path(boundary_dir.name) / "known.json"
+                known_path.write_text(json.dumps(list(known_ids)), encoding="utf-8")
+                boundary_config["known_file"] = str(known_path)
+            env["SETADSCOPE_SCAN_BOUNDARY"] = json.dumps(boundary_config)
 
             def publication_matches(value):
                 if lower is None and upper is None:
@@ -594,6 +594,8 @@ def run_collection_job(
                 retry_signal_paths.pop(state_key, None)
         if retry_signal_dir is not None:
             retry_signal_dir.cleanup()
+        if boundary_dir is not None:
+            boundary_dir.cleanup()
 
 def run_global_collection_job() -> None:
     run_collection_batch("global", GLOBAL_COLLECTION_SOURCES)

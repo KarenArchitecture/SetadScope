@@ -360,7 +360,7 @@ def main() -> int:
                 flush=True,
             )
 
-            if boundary.anchor is not None or boundary.lower is not None:
+            if boundary.known or boundary.lower is not None:
                 from app.services.tender_ingestion import project_tender_record
                 if boundary.reached(items, project_tender_record):
                     break

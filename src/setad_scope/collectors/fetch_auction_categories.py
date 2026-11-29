@@ -641,7 +641,7 @@ def _collect_centralboard(
                 resume_records_saved=0,
                 message=f"دریافت {completed} از {last - start_page + 1} صفحه {group}/{category}",
             )
-            if boundary.anchor is not None or boundary.lower is not None:
+            if boundary.known or boundary.lower is not None:
                 from app.services.auction_ingestion import project_auction
                 if boundary.reached(items, lambda row: project_auction(row, category, collection_group=group)):
                     stopped_at_boundary = True
@@ -856,7 +856,7 @@ def collect(
                 progress_percent=int(85 * completed / expected),
                 message=f"دریافت {completed} از {expected} صفحه {group}/{category}",
             )
-            if boundary.anchor is not None or boundary.lower is not None:
+            if boundary.known or boundary.lower is not None:
                 from app.services.auction_ingestion import project_auction
                 if boundary.reached(items, lambda row: project_auction(row, category, collection_group=group)):
                     stopped_at_boundary = True
