@@ -91,6 +91,46 @@ jobs:
       - name: Build standalone Windows package
         shell: pwsh
         run: ./scripts/build-portable.ps1
+      - name: Smoke test bundled runtime, SQLite, and frontend
+        shell: pwsh
+        run: |
+          $packageRoot = Join-Path $env:RUNNER_TEMP "SetadScope-Portable-Smoke"
+          Expand-Archive -Path "dist/SetadScope-Portable.zip" -DestinationPath $packageRoot -Force
+          $env:DATABASE_URL = ""
+          $env:SETADSCOPE_DB_BACKEND = "sqlite"
+          $env:SETADSCOPE_DATA_DIR = Join-Path $packageRoot "data"
+          $env:SETADSCOPE_FRONTEND_DIR = Join-Path $packageRoot "frontend_dist"
+          $python = Join-Path $packageRoot "runtime/python.exe"
+          $stdout = Join-Path $env:RUNNER_TEMP "setadscope-portable-stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "setadscope-portable-stderr.log"
+          $server = Start-Process -FilePath $python -ArgumentList @("-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "18082") -WorkingDirectory $packageRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $deadline = (Get-Date).AddSeconds(45)
+            $ready = $false
+            while ((Get-Date) -lt $deadline) {
+              try {
+                $health = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:18082/api/health" -TimeoutSec 2
+                if ($health.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+              if ($server.HasExited) { throw "Bundled Uvicorn process exited before becoming healthy." }
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not $ready) {
+              if (Test-Path $stdout) { Get-Content $stdout }
+              if (Test-Path $stderr) { Get-Content $stderr }
+              throw "Bundled API did not become healthy."
+            }
+            $home = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:18082/" -TimeoutSec 5
+            $spa = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:18082/auctions" -TimeoutSec 5
+            if ($home.StatusCode -ne 200 -or $spa.StatusCode -ne 200) { throw "Frontend SPA route failed." }
+            $asset = Get-ChildItem (Join-Path $packageRoot "frontend_dist/assets") -Filter "*.js" | Select-Object -First 1
+            if ($null -eq $asset) { throw "Built JavaScript asset was not found." }
+            $assetResponse = Invoke-WebRequest -UseBasicParsing -Uri ("http://127.0.0.1:18082/assets/" + $asset.Name) -TimeoutSec 5
+            if ($assetResponse.StatusCode -ne 200) { throw "Frontend asset route failed." }
+            if (-not (Test-Path (Join-Path $packageRoot "data/setadscope.db"))) { throw "SQLite database file was not created." }
+          } finally {
+            if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
       - name: Upload portable package
         uses: actions/upload-artifact@v4
         with:
