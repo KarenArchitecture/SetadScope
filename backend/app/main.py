@@ -342,6 +342,7 @@ def run_collection_job(
         project_root = Path(__file__).resolve().parents[2]
         env = os.environ.copy()
         env.pop("SETADSCOPE_SCAN_BOUNDARY", None)
+        env.pop("SETADSCOPE_EXECUTIVE_CLEARANCE_SCOPE", None)
         python_paths = [
             str(project_root / "backend"),
             str(project_root / "src"),
@@ -403,6 +404,12 @@ def run_collection_job(
 
             base_dir = TENDER_RAW_DIR if kind == "tenders" else category_raw_dir(group, category)
             raw_dir = base_dir / "updates"
+            collector_args.extend(["--raw-dir", str(raw_dir)])
+
+        if (kind == "auctions" and category == "clearance" and group == "executive_agencies"
+                and operation.get("collection_province") == "گلستان"):
+            env["SETADSCOPE_EXECUTIVE_CLEARANCE_SCOPE"] = "golestan"
+            raw_dir = category_raw_dir(group, category) / "golestan"
             collector_args.extend(["--raw-dir", str(raw_dir)])
 
         if strategy and kind == "auctions":
@@ -1278,6 +1285,8 @@ def start_quick(kind: QuickKind, background_tasks: BackgroundTasks, scope: Quick
     key = f"quick:{kind}"
     initial = initial_global_collection_state(total_sources=len(sources))
     initial["strategy"] = "full"
+    if kind in {"golestan", "auctions_golestan"}:
+        initial["collection_province"] = "گلستان"
     if kind in {"auctions", "tenders_recent", "auctions_weekly", "tenders_weekly", "daily", "weekly"}:
         weekly = kind == "weekly" or kind.endswith("_weekly")
         now = datetime.now(timezone.utc)

@@ -54,7 +54,7 @@ def build_eauc_sources(collection_group: str) -> dict[str, AuctionSource]:
 
 
 
-def build_centralboard_clearance_source(collection_group: str) -> AuctionSource:
+def build_centralboard_clearance_source(collection_group: str, *, legacy: bool = False) -> AuctionSource:
     """Build the owner-specific Central Board clearance source."""
     common_params = (
         ("boardCode", "3"),
@@ -66,8 +66,14 @@ def build_centralboard_clearance_source(collection_group: str) -> AuctionSource:
     )
     if collection_group == "executive_agencies":
         source = "setad_clearance_executive_agencies"
-        # Match the executive-agency view in the Central Board UI: exclude Amval Tamliki (org 5315).
-        fixed_params = (("tagCode", "341,343"), ("notOrgId", "5315"), *common_params)
+        if legacy:
+            # Retained for diagnostics only; not registered in active collection.
+            fixed_params = (("tagCode", "341,343"), ("notOrgId", "5315"), *common_params)
+        else:
+            fixed_params = (("tagCode", "343"), *(
+                (key, "newerInsertDate,desc" if key == "sort" else value)
+                for key, value in common_params
+            ))
         expected_organization_id = None
     elif collection_group == "amval_tamliki":
         source = "setad_clearance_amval_tamliki"
@@ -83,7 +89,7 @@ def build_centralboard_clearance_source(collection_group: str) -> AuctionSource:
         adapter="centralboard",
         base_url="https://gw.setadiran.ir",
         path="/api/centralboard/cards/",
-        default_rows=5,
+        default_rows=5 if legacy else 10,
         referer="https://fe.setadiran.ir/centralboard/",
         expected_organization_id=expected_organization_id,
         fixed_params=fixed_params,

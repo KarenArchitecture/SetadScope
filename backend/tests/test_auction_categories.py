@@ -157,8 +157,8 @@ def test_endpoints_and_zero_based_pagination():
         if category == "immovable":
             assert params["propertySearchCriteriaDto.auctionType"] == "NON_PROPERTY"
         if category == "clearance":
-            assert params["tagCode"] == "341,343"
-            assert params["notOrgId"] == "5315"
+            assert params["tagCode"] == "343"
+            assert "notOrgId" not in params
             assert "selectedOrganization" not in params
             assert params["boardCode"] == "3"
 
@@ -194,8 +194,10 @@ def test_group_registry_keeps_clearance_sources_independent():
 
     executive_url, executive_params = request_details("clearance", 0, 5, "executive_agencies")
     assert "/api/centralboard/cards/" in executive_url
-    assert executive_params["tagCode"] == "341,343"
-    assert executive_params["notOrgId"] == "5315"
+    assert executive_params["tagCode"] == "343"
+    assert "notOrgId" not in executive_params
+    assert executive_params["sort"] == "newerInsertDate,desc"
+    assert source_for("clearance", "executive_agencies").default_rows == 10
     assert "selectedOrganization" not in executive_params
 
     amval_url, amval_params = request_details("clearance", 0, 5, "amval_tamliki")
@@ -205,7 +207,7 @@ def test_group_registry_keeps_clearance_sources_independent():
     assert amval_params["pageNumber"] == 0
     assert amval_params["pageSize"] == 5
     assert amval_params["sort"] == "score,desc"
-    assert source_for("clearance", "amval_tamliki").default_rows == 5
+    assert source_for("clearance", "amval_tamliki").default_rows == 10
 
     assert resolve_collection_group("clearance") == "executive_agencies"
     assert resolve_collection_group("clearance", "executive_agencies") == "executive_agencies"
@@ -482,7 +484,7 @@ def test_clearance_428_waits_then_retries_the_same_page(tmp_path, monkeypatch, g
             else:
                 response.status_code = 200
                 response._content = json.dumps({
-                    "content": [{"cartId": page + 100, "orgId": 5315}],
+                    "content": [{"cartId": page + 100, "orgId": 5315 if group == "amval_tamliki" else 1000, "tagCode": 342 if group == "amval_tamliki" else 343}],
                     "totalPages": 5,
                     "totalElements": 5,
                 }).encode("utf-8")
@@ -536,7 +538,7 @@ def test_clearance_manual_retry_can_interrupt_wait_immediately(tmp_path, monkeyp
             else:
                 response.status_code = 200
                 response._content = json.dumps({
-                    "content": [{"cartId": page + 100, "orgId": 5315}],
+                    "content": [{"cartId": page + 100, "orgId": 5315 if group == "amval_tamliki" else 1000, "tagCode": 342 if group == "amval_tamliki" else 343}],
                     "totalPages": 2,
                     "totalElements": 2,
                 }).encode("utf-8")
@@ -595,6 +597,7 @@ def test_clearance_read_timeout_checkpoint_resumes_from_failed_page(tmp_path, mo
                 "content": [{
                     "cartId": page + 100,
                     "orgId": 5315 if group == "amval_tamliki" else 1000,
+                    "tagCode": 342 if group == "amval_tamliki" else 343,
                 }],
                 "totalPages": 5,
                 "totalElements": 5,
@@ -642,3 +645,30 @@ def test_clearance_read_timeout_checkpoint_resumes_from_failed_page(tmp_path, mo
     assert summary["rows_saved"] == 5
     assert [item["page"] for item in summary["pages"]] == [0, 1, 2, 3, 4]
     assert not checkpoint_path.exists()
+
+
+def test_executive_clearance_scope_and_legacy(monkeypatch):
+    from setad_scope.collectors.auction_sources.executive_clearance import FILTER_ENV, GOLESTAN_CITIES, LEGACY_SOURCE
+    from setad_scope.collectors.auction_sources.registry import source_for
+    from setad_scope.collectors.fetch_auction_categories import SourceContextMismatch, validate_source_context
+
+    monkeypatch.delenv(FILTER_ENV, raising=False)
+    _, national = request_details("clearance", 0, 10)
+    assert national["tagCode"] == "343"
+    assert national["pageSize"] == 10
+    assert "selectedCities" not in national
+    assert dict(LEGACY_SOURCE.fixed_params)["tagCode"] == "341,343"
+
+    monkeypatch.setenv(FILTER_ENV, "golestan")
+    _, local = request_details("clearance", 1, 10)
+    assert local["selectedCities"] == ",".join(GOLESTAN_CITIES)
+    assert local["pageNumber"] == 1
+    _, amval = request_details("clearance", 0, 10, "amval_tamliki")
+    assert "selectedCities" not in amval
+    source = source_for("clearance")
+    validate_source_context([{"tagCode": 343, "provinceName": "گلستان"}], source)
+    with pytest.raises(SourceContextMismatch):
+        validate_source_context([{"tagCode": 341, "provinceName": "گلستان"}], source)
+    with pytest.raises(SourceContextMismatch):
+        validate_source_context([{"tagCode": 343, "provinceName": "گیلان"}], source)
+    assert project_auction({"cartId": 1, "tagCode": 341}, "clearance")[0] is None

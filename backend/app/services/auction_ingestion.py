@@ -77,6 +77,9 @@ def project_auction(
         auction = record
 
     if category == "clearance":
+        # Do not re-import known judicial auctions from legacy snapshots.
+        if group == "executive_agencies" and record.get("tagCode") is not None and str(record["tagCode"]) != "343":
+            return None, "invalid"
         # cartId identifies each central-board card, even if cards share a number.
         record_id = _id(record.get("cartId") or record.get("ticketId"))
     else:
@@ -165,7 +168,7 @@ def project_auction(
         source_url = (
             "https://fe.setadiran.ir/centralboard/?tagCode=342&selectedOrganization=5315&boardCode=3"
             if group == "amval_tamliki"
-            else "https://fe.setadiran.ir/centralboard/?tagCode=341,343&notOrgId=5315&boardCode=3"
+            else "https://fe.setadiran.ir/centralboard/?tagCode=343&boardCode=3"
         )
     else:
         date_start = _date(auction, "fromProposalDate")

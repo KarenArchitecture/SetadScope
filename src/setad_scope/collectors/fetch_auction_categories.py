@@ -15,6 +15,7 @@ from uuid import uuid4
 import requests
 
 from .scan_boundary import ScanBoundary, requested_publication_order
+from .auction_sources.executive_clearance import is_executive_clearance, request_filters
 from .auction_sources.parsers import extract_rows, page_totals as adapter_page_totals, reported_page
 from .auction_sources.registry import (
     ALL_CATEGORIES,
@@ -80,7 +81,9 @@ def request_details(
     params = dict(source.fixed_params)
     if source.adapter == "centralboard":
         sort = params.pop("sort", None)
-        if requested_publication_order("insertDate"):
+        if is_executive_clearance(source):
+            params.update(request_filters())
+        elif requested_publication_order("insertDate"):
             sort = "insertDate,desc"
         params.update({"pageNumber": page, "pageSize": rows})
         if sort is not None:
@@ -124,6 +127,13 @@ def validate_source_context(rows: list[dict], source) -> None:
     """Reject a response when its records do not belong to the configured owner."""
     if not rows:
         return
+
+    if is_executive_clearance(source) and dict(source.fixed_params).get("tagCode") == "343":
+        for record in rows:
+            if not isinstance(record, dict) or str(record.get("tagCode")) != "343":
+                raise SourceContextMismatch("Executive clearance expected tagCode=343; response rejected.")
+            if request_filters() and str(record.get("provinceName") or "").strip() != "گلستان":
+                raise SourceContextMismatch("Executive clearance Golestan scope mismatch; response rejected.")
 
     expected_organization_id = source.expected_organization_id
     if expected_organization_id is not None:
@@ -286,6 +296,7 @@ def _centralboard_checkpoint_identity(source, rows: int) -> dict:
         "base_url": source.base_url,
         "path": source.path,
         "fixed_params": [[key, value] for key, value in source.fixed_params],
+        "request_filters": request_filters() if is_executive_clearance(source) else {},
         "rows": rows,
     }
 
@@ -638,7 +649,8 @@ def _collect_centralboard(
                 resume_records_saved=0,
                 message=f"دریافت {completed} از {last - start_page + 1} صفحه {group}/{category}",
             )
-            if boundary.known or boundary.lower is not None:
+            # Executive haraj has no verified publication timestamp/order. Scan all pages.
+            if not is_executive_clearance(source) and (boundary.known or boundary.lower is not None):
                 from app.services.auction_ingestion import project_auction
                 if boundary.reached(items, lambda row: project_auction(row, category, collection_group=group)):
                     stopped_at_boundary = True
@@ -647,7 +659,8 @@ def _collect_centralboard(
                 time.sleep(delay)
 
         complete_source = (
-            start_page == 0
+            not (is_executive_clearance(source) and request_filters())
+            and start_page == 0
             and last == final_source_page
             and len(page_summaries) >= total_pages
         )
@@ -661,6 +674,7 @@ def _collect_centralboard(
             "rows_saved": total_fetched,
             "pages": page_summaries,
             "complete_source": complete_source,
+            "request_filters": request_filters() if is_executive_clearance(source) else {},
             "stopped_at_boundary": stopped_at_boundary,
             "source_page_base": 0,
             "resumed": resumed,
@@ -669,7 +683,7 @@ def _collect_centralboard(
             json.dumps(summary, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-        if complete_source or stopped_at_boundary:
+        if (start_page == 0 and last == final_source_page and len(page_summaries) >= total_pages) or stopped_at_boundary:
             checkpoint_path.unlink(missing_ok=True)
         else:
             checkpoint.update({
@@ -754,8 +768,9 @@ def collect(
     if delay < 0:
         raise ValueError("delay cannot be negative")
     rows = source.default_rows if rows is None else rows
-    if rows < 1 or rows > 100:
-        raise ValueError("rows must be between 1 and 100")
+    max_rows = 10 if source.adapter == "centralboard" else 100
+    if rows < 1 or rows > max_rows:
+        raise ValueError(f"rows must be between 1 and {max_rows}")
     raw_dir = raw_dir or category_raw_dir(group, category)
     raw_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
