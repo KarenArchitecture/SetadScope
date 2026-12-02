@@ -140,16 +140,37 @@ def test_selected_export_cannot_bypass_deadline_and_auction_number_is_text(clien
     assert client_with_data.get("/api/auctions", params={"status": "archive"}).json()["total"] == 0
 
 
-def test_manual_cleanup_requires_confirmation_and_preserves_active(client_with_data, sqlite_engine):
+def test_manual_cleanup_requires_confirmation_and_clears_all_database_data(client_with_data, sqlite_engine, monkeypatch):
+    from app import main
+    from app.db.models import AppSetting, CollectionOperation, IngestionRun
+    from app.services.keyword_settings import SETTING_KEY
+    from sqlalchemy import func, text
+    monkeypatch.setattr(main, "collection_states", {"global": main.initial_global_collection_state()})
     with Session(sqlite_engine) as db:
-        db.add(Auction(source_party_id="cleanup-expired", raw_payload={},
-                       proposal_deadline=datetime.now(timezone.utc) - timedelta(seconds=1)))
+        db.add_all([
+            Auction(source_party_id="cleanup-expired", raw_payload={},
+                    proposal_deadline=datetime.now(timezone.utc) - timedelta(seconds=1)),
+            Auction(source_party_id="cleanup-undated", raw_payload={}),
+            AppSetting(key=SETTING_KEY, value={"keywords": ["آزمایشی"]}),
+            IngestionRun(kind="auctions", status="success"),
+            CollectionOperation(scope="test", strategy="full", status="completed",
+                                started_at=datetime.now(timezone.utc), result={}),
+        ])
+        db.execute(text("CREATE TABLE legacy_judicial_haraj (id INTEGER)"))
+        db.execute(text("INSERT INTO legacy_judicial_haraj VALUES (1)"))
+        db.execute(text("CREATE TABLE auction_quarantine (id INTEGER)"))
+        db.execute(text("INSERT INTO auction_quarantine VALUES (1)"))
         db.commit()
     endpoint = "/api/settings/database/cleanup"
     assert client_with_data.post(endpoint, json={"confirmed": False}).status_code == 422
+    with Session(sqlite_engine) as db:
+        assert db.scalar(select(func.count()).select_from(Auction)) > 0
     response = client_with_data.post(endpoint, json={"confirmed": True})
     assert response.status_code == 200
-    assert response.json()["removed"]["auctions"] == 1
+    assert response.json()["removed"]["auctions"] >= 4
     with Session(sqlite_engine) as db:
-        assert db.scalar(select(Auction).where(Auction.source_party_id == "cleanup-expired")) is None
-        assert db.scalar(select(Auction).where(Auction.source_party_id == "export-auction")) is not None
+        for model in (Auction, Tender, AppSetting, IngestionRun, CollectionOperation):
+            assert db.scalar(select(func.count()).select_from(model)) == 0
+        for name in ("legacy_judicial_haraj", "auction_quarantine"):
+            assert db.scalar(text(f"SELECT count(*) FROM {name}")) == 0
+    assert client_with_data.get("/api/settings/keywords").json()["keywords"] != ["آزمایشی"]

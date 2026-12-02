@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import delete, inspect, text
 
-from app.db.models import Auction, Tender
+from app.db.models import Auction, Base, Tender
 
 
 def future_deadline(column):
@@ -28,3 +28,16 @@ def purge_expired(db, now=None):
             cutoff = now.astimezone(timezone.utc).replace(tzinfo=None).isoformat(sep=" ")
         db.execute(text("DELETE FROM legacy_judicial_haraj WHERE proposal_deadline <= :cutoff"), {"cutoff": cutoff})
     return {"auctions": auctions, "tenders": tenders}
+
+
+
+def clear_database(db):
+    """Delete all application data, preserving schema and migration bookkeeping."""
+    removed = {}
+    for table in reversed(Base.metadata.sorted_tables):
+        removed[table.name] = db.execute(table.delete()).rowcount
+    inspector = inspect(db.connection())
+    for name in ("legacy_judicial_haraj", "auction_quarantine"):
+        if inspector.has_table(name):
+            removed[name] = db.execute(text(f"DELETE FROM {name}")).rowcount
+    return removed

@@ -37,7 +37,7 @@ from app.auction_category_jobs import category_raw_dir, latest_category_files, p
 from app.excel_api import ExportProgress, excel_download, router as excel_router, track_excel_export
 from app.services.keyword_settings import SETTING_KEY, configured_keywords, validate_keywords
 from app.services.listing_filters import announced_today, date_range
-from app.services.retention import deadline_status, future_deadline, purge_expired
+from app.services.retention import clear_database, deadline_status, future_deadline, purge_expired
 from app.services.setad_source_view import SetadSourceError, fetch_notice_view
 from app.services.tender_ingestion import RAW_DIR as TENDER_RAW_DIR, SOURCE as TENDER_SOURCE, import_tender_pages
 from app.tender_jobs import latest_tender_run_files
@@ -1072,8 +1072,15 @@ def cleanup_database(payload: DatabaseCleanupPayload, db: Session = Depends(get_
     with collection_lock:
         if active_batch_key() or any(state.get("status") in {"collecting", "importing", "waiting_for_access", "resuming"} for state in collection_states.values()):
             raise HTTPException(409, "ابتدا عملیات جمع‌آوری را متوقف کنید یا منتظر پایان آن بمانید.")
-        removed = purge_expired(db)
+        removed = clear_database(db)
         db.commit()
+        # Reset cached collection results so the UI does not display old run totals.
+        collection_states.clear()
+        collection_states.update(tenders=initial_collection_state("tenders"), global_=initial_global_collection_state())
+        collection_states["global"] = collection_states.pop("global_")
+        for group, categories in AUCTION_CATEGORIES_BY_GROUP.items():
+            for category in categories:
+                collection_states[collection_state_key(group, category)] = initial_collection_state("auctions", group, category)
     return {"removed": removed, "total": sum(removed.values())}
 
 
