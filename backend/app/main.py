@@ -53,7 +53,10 @@ async def lifespan(_app: FastAPI):
             purge_expired(db)
             db.commit()
 
-    sweep()
+    try:
+        sweep()
+    except Exception:
+        logging.getLogger(__name__).exception("Initial expired notice cleanup failed; will retry")
     stopped = threading.Event()
 
     def retention_loop():
@@ -570,10 +573,6 @@ def run_collection_job(
                     **import_options,
                 )
 
-        with SessionLocal() as session:
-            totals["expired_removed"] = purge_expired(session)
-            session.commit()
-
         try:
             totals["raw_files_removed"] = prune_previous_runs(files, partial=incomplete)
         except OSError:
@@ -928,6 +927,8 @@ def filtered_query(
 
     # Legacy status parameters cannot expose expired or undated records.
     query = query.where(Auction.proposal_deadline > now)
+    if status == "archive":
+        query = query.where(False)
     if search and search.strip():
         term = f"%{search.strip()}%"
         query = query.where(

@@ -31,7 +31,7 @@ def client_with_data(sqlite_engine, monkeypatch):
     now = datetime.now(timezone.utc)
     with Session(sqlite_engine) as db:
         db.add_all([
-            Auction(source_party_id="export-auction", title="فروش چوب", category="movable",
+            Auction(source_party_id="export-auction", auction_no="3105091263000008", title="فروش چوب", category="movable",
                     province="گلستان", state="PUBLISHED", has_keyword_match=True,
                     site_show_start_at=now, proposal_deadline=now + timedelta(days=2),
                     base_total_price=Decimal("1250000"), raw_payload={}),
@@ -51,7 +51,10 @@ def client_with_data(sqlite_engine, monkeypatch):
             yield db
 
     monkeypatch.setitem(app.dependency_overrides, get_db, override_db)
-    # Do not initialize a separate, configured database through the lifespan.
+    from app import main
+    monkeypatch.setattr(main, "SessionLocal", lambda: Session(sqlite_engine))
+    monkeypatch.setattr(main, "initialize_database", lambda: None)
+    # Run the retention worker against the same isolated database.
     with TestClient(app, raise_server_exceptions=True) as client:
         yield client
 
@@ -62,7 +65,7 @@ def client_with_data(sqlite_engine, monkeypatch):
     ("auctions", {"category": "clearance"}, 0, {"export-clearance"}),
     ("tenders", {"province": "گلستان"}, 0, {"export-tender"}),
     ("tenders", {"recent_hours": 24}, 0, {"export-tender"}),
-    ("search", {"matched_only": True}, 5, {"export-auction", "export-clearance", "export-tender"}),
+    ("search", {"matched_only": True}, 5, {"3105091263000008", "export-clearance", "export-tender"}),
     ("tenders", {"province": "no-matches"}, 0, set()),
 ])
 @pytest.mark.parametrize("tracked", [True, False])
@@ -118,3 +121,20 @@ def test_tracked_excel_uses_consistent_read_snapshot(sqlite_engine):
             workbook.close()
         assert progress.snapshot.phase == "finalizing"
         assert progress.snapshot.processed == progress.snapshot.total == 1
+
+
+def test_selected_export_cannot_bypass_deadline_and_auction_number_is_text(client_with_data, sqlite_engine):
+    now = datetime.now(timezone.utc)
+    with Session(sqlite_engine) as db:
+        expired = Auction(source_party_id="expired-selected", proposal_deadline=now - timedelta(seconds=1), raw_payload={})
+        unknown = Auction(source_party_id="unknown-selected", raw_payload={})
+        db.add_all([expired, unknown])
+        db.commit()
+        active = db.scalar(select(Auction).where(Auction.source_party_id == "export-auction"))
+        ids = [active.id, expired.id, unknown.id]
+    response = client_with_data.post("/api/auctions/export.xlsx", json={"selected_ids": ids})
+    assert response.status_code == 200
+    sheet = load_workbook(BytesIO(response.content)).active
+    assert list(sheet.values)[1][0:2] == ("export-auction", "3105091263000008")
+    assert sheet.max_row == 2
+    assert client_with_data.get("/api/auctions", params={"status": "archive"}).json()["total"] == 0

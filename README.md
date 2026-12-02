@@ -241,3 +241,7 @@ representative captured shapes, migrations and PostgreSQL persistence without
 making brittle calls to the live public APIs.
 
 Executive haraj uses `newerInsertDate,desc`, validates `tagCode=343`, and scans all returned pages because publication timestamps are not reliably present. Golestan quick reports push the confirmed `selectedCities` filter to this source only and store scoped snapshots separately. Other sources continue their existing filtering behavior. Local keyword matching remains authoritative; Central Board keyword search can return related but nonmatching cards. The existing cartId-based database identity is unchanged.
+
+### Live opportunity retention
+
+All listing and Excel endpoints now require a valid future proposal deadline. Expired notices are deleted on ingestion, startup and approximately every 60 seconds while the API is running. Unknown deadlines are not imported; existing unknown rows are hidden rather than treated as expired. No record is deleted solely because it is absent from a filtered or incomplete scan. Both Central Board owners use 10 rows and the newest sort; Golestan reports request the confirmed city list on both feeds (Amval live compatibility still requires verification).

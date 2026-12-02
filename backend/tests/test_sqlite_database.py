@@ -110,6 +110,7 @@ def test_sqlite_boolean_and_json_server_defaults_are_native(sqlite_session):
 
 
 def test_auction_and_tender_ingestion_use_sqlite_upserts(sqlite_session, tmp_path):
+    future = (datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y/%m/%d %H:%M:%S")
     auction_record = {
         "auctionParty": {
             "id": 980001,
@@ -122,7 +123,7 @@ def test_auction_and_tender_ingestion_use_sqlite_upserts(sqlite_session, tmp_pat
                 "auctionNo": "SQLITE-A-1",
                 "title": "فروش چوب جنگلی",
                 "fromProposalDate": "1405/09/01 09:00:00",
-                "toProposalDate": "1405/10/01 12:00:00",
+                "toProposalDate": future,
                 "fromSiteShowDate": "1405/08/30 09:00:00",
                 "auctioneer": {"name": "سازمان آزمایشی"},
             },
@@ -144,7 +145,7 @@ def test_auction_and_tender_ingestion_use_sqlite_upserts(sqlite_session, tmp_pat
         "operationCityName": "گرگان",
         "publicNotificationDate": "1405/09/01 09:00:00",
         "documentsDeadlineDate": "1405/09/10 12:00:00",
-        "proposalDeadlineDate": "1405/09/20 12:00:00",
+        "proposalDeadlineDate": future,
     }
     tender_path = tmp_path / "tender-page.json"
     tender_path.write_text(

@@ -7,6 +7,10 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from datetime import datetime as RealDateTime, timedelta as RealDelta, timezone as RealTimezone
+
+FUTURE_DEADLINE = (RealDateTime.now(RealTimezone.utc) + RealDelta(days=30)).strftime("%Y/%m/%d %H:%M:%S")
+FUTURE_TIMESTAMP = RealDateTime.now(RealTimezone.utc) + RealDelta(days=30)
 
 import pytest
 
@@ -30,7 +34,7 @@ ROWS = {
             "auction": {
                 "id": 81001, "auctionNo": 1105001,
                 "title": "فروش چوب درخت",
-                "toProposalDate": "1405/09/18 13:00:00",
+                "toProposalDate": FUTURE_DEADLINE,
                 "auctioneer": {"name": "سازمان آزمایشی"},
             },
         }
@@ -40,7 +44,7 @@ ROWS = {
         "city": {"name": "ری", "province": {"name": "تهران"}},
         "auction": {
             "id": 81002, "auctionNo": 2205001, "title": "فروش ملک آزمایشی",
-            "toProposalDate": "1405/09/19 14:00:00",
+            "toProposalDate": FUTURE_DEADLINE,
             "auctioneer": {"name": "سازمان آزمایشی"},
         },
     },
@@ -50,7 +54,7 @@ ROWS = {
         "rentalItemNo": 5105095363000018,
         "auction": {
             "id": 81003, "auctionNo": 3305001, "title": "اجاره سه مغازه",
-            "toProposalDate": "1405/09/26 19:00:00",
+            "toProposalDate": FUTURE_DEADLINE,
             "auctioneer": {"name": "سازمان آزمایشی"},
         },
     },
@@ -58,14 +62,14 @@ ROWS = {
         "id": 73000004, "auctionNo": 4405001,
         "title": "اموال مازاد آزمایشی", "totalBasePrice": 1100,
         "auctioneer": {"name": "سازمان آزمایشی"},
-        "toProposalDate": "1405/09/01 13:00:00",
+        "toProposalDate": FUTURE_DEADLINE,
     },
     "clearance": {
         "cartId": 73000005, "tableId": 9500, "number": 3105001053005896,
         "title": "حراج کتری برقی", "basePrice": 9000000,
         "orgName": "اداره کل منابع طبیعی",
         "provinceName": "کرمان", "cityName": "کرمان",
-        "jalaliSendDeadlineDate": "1405/09/01 - 19:00",
+        "jalaliSendDeadlineDate": FUTURE_DEADLINE,
         "jalaliFromProposalDate": "1405/09/01 - 08:00",
     },
 }
@@ -193,7 +197,7 @@ def test_same_source_identity_is_isolated_between_collection_groups(tmp_path):
                 "id": 819991,
                 "auctionNo": "GROUP-A-991",
                 "title": "فروش چوب آزمایشی برای تفکیک مجموعه",
-                "toProposalDate": "1405/10/10 13:00:00",
+                "toProposalDate": FUTURE_DEADLINE,
                 "auctioneer": {"name": "سازمان آزمایشی"},
             },
         }
@@ -315,7 +319,7 @@ def test_saved_keyword_settings_affect_next_auction_import(tmp_path):
                 "id": 73000099,
                 "title": "فروش آلومینیوم",
                 "baseTotalPrice": 2500,
-                "auction": {"id": 81999, "auctionNo": 119999, "title": "فروش آلومینیوم"},
+                "auction": {"id": 81999, "auctionNo": 119999, "title": "فروش آلومینیوم", "toProposalDate": FUTURE_DEADLINE},
             },
         }
         path = tmp_path / "custom-keywords.json"
@@ -348,8 +352,8 @@ def test_tender_relevance_filter_and_export_share_same_dataset(tmp_path):
     from app.services.tender_ingestion import import_tender_pages
 
     rows = [
-        {"id": 799901, "number": "T-799901", "title": "تامین چوب و نهال", "typeName": "عمومی"},
-        {"id": 799902, "number": "T-799902", "title": "خرید رایانه اداری", "typeName": "عمومی"},
+        {"id": 799901, "number": "T-799901", "title": "تامین چوب و نهال", "typeName": "عمومی", "proposalDeadlineDate": FUTURE_DEADLINE},
+        {"id": 799902, "number": "T-799902", "title": "خرید رایانه اداری", "typeName": "عمومی", "proposalDeadlineDate": FUTURE_DEADLINE},
     ]
     raw = tmp_path / "tender-relevance.json"
     raw.write_text(json.dumps({"gridModel": rows}, ensure_ascii=False), encoding="utf-8")
@@ -431,7 +435,7 @@ def test_global_search_combines_auctions_and_tenders_with_server_side_filters(tm
                 "auctionNo": "GS-A-991",
                 "title": "فروش چوب جنگلی برای آزمون جست‌وجوی سراسری",
                 "fromSiteShowDate": "1405/09/02 10:00:00",
-                "toProposalDate": "1405/10/10 13:00:00",
+                "toProposalDate": FUTURE_DEADLINE,
                 "auctioneer": {"name": "سازمان آزمایشی جست‌وجوی سراسری"},
             },
         }
@@ -445,7 +449,7 @@ def test_global_search_combines_auctions_and_tenders_with_server_side_filters(tm
         "operationProvinceName": "مازندران",
         "operationCityName": "ساری",
         "publicNotificationDate": "1405/09/03 09:00:00",
-        "proposalDeadlineDate": "1405/10/12 12:00:00",
+        "proposalDeadlineDate": FUTURE_DEADLINE,
     }
 
     auction_path = tmp_path / "global-search-auction.json"
@@ -562,7 +566,7 @@ def test_combined_auction_selection_and_today_filter_match_excel(monkeypatch):
             db.add_all(
                 Auction(
                     source_party_id=source_id, category=category, collection_group=group,
-                    title=source_id, publish_start_at=published, raw_payload={},
+                    title=source_id, publish_start_at=published, proposal_deadline=FUTURE_TIMESTAMP, raw_payload={},
                 )
                 for source_id, (category, group, published) in zip(ids, fixtures)
             )
@@ -613,7 +617,7 @@ def test_global_advanced_tender_filters_match_excel():
                 Tender(
                     source_tender_id=source_id, title=source_id, city=city, province="تهران",
                     state="PUBLISHED", type_name="عمومی", public_notification_at=notice,
-                    documents_deadline_at=notice, raw_payload={},
+                    documents_deadline_at=notice, proposal_deadline_at=FUTURE_TIMESTAMP, raw_payload={},
                 )
                 for source_id, city in zip(ids, ("ری", "تهران"))
             )
@@ -643,7 +647,7 @@ def test_partial_clearance_is_imported_without_marking_collection_successful(tmp
     from app import main
 
     payload = tmp_path / "clearance_page_0.json"
-    payload.write_text(json.dumps({"content": [{"cartId": 73998881, "title": "Partial clearance"}]}))
+    payload.write_text(json.dumps({"content": [{"cartId": 73998881, "title": "Partial clearance", "tagCode": 343, "jalaliSendDeadlineDate": FUTURE_DEADLINE}]}))
     manifest = tmp_path / "clearance_partial_fixture.json"
     manifest.write_text(json.dumps({
         "category": "clearance",
@@ -705,7 +709,7 @@ def test_registered_listing_type_appears_in_search_and_excel(monkeypatch):
         db.add(Auction(
             source="setad_main_estate", source_party_id="quote-fixture",
             collection_group="executive_agencies", category="movable",
-            title="Sample quote", raw_payload={}, matched_keywords=[],
+            title="Sample quote", raw_payload={}, matched_keywords=[], proposal_deadline=FUTURE_TIMESTAMP,
         ))
         db.commit()
         try:

@@ -86,6 +86,8 @@ def filtered_tender_query(
     status: Literal["all", "active", "archive"] = "all",
 ):
     query = select(Tender).where(future_deadline(Tender.proposal_deadline_at))
+    if status == "archive":
+        query = query.where(False)
     if matched_only:
         query = query.where(Tender.has_keyword_match.is_(True))
     if search and search.strip():

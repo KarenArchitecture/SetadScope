@@ -122,6 +122,8 @@ def _searchable_rows(
     if matched_only:
         query = query.where(columns.has_keyword_match.is_(True))
     query = query.where(columns.deadline_at > datetime.now(timezone.utc))
+    if status == "archive":
+        query = query.where(False)
     return query.subquery("global_listings")
 
 
