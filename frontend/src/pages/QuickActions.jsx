@@ -64,7 +64,7 @@ function exportHref(action, state, scope) {
     : {};
   const params = listingQueryParams({
     status: "active",
-    matched_only: false,
+    matched_only: Boolean(action.recent),
     prioritize_golestan: false,
     sort_by: action.recent ? "announcement_at" : action.sortBy,
     sort_dir: action.recent ? "desc" : "asc",
