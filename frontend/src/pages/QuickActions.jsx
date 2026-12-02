@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, MapPin, Minus, RefreshCw, Settings, Tags, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, Files, Gavel, MapPin, Minus, RefreshCw, Settings, Tags, X } from "lucide-react";
 import { listingQueryParams, quickRequest } from "../services/api";
 import ExcelExportButton from "../components/ExcelExportButton";
 import "./QuickActions.css";
@@ -225,12 +225,20 @@ export default function QuickActions({ visible, onNavigate }) {
       })}</div>
       <nav className="home-links" aria-label="مرور آگهی‌ها">
         <h2 className="home-heading">مرور آگهی‌ها</h2>
-        {[["/auctions", "مزایده‌ها"], ["/tenders", "مناقصه‌ها"], ["/search", "همه آگهی‌ها"]].map(([path, label]) =>
-          <a className="button" key={path} href={path} onClick={event => {
+        {[
+          ["/search", "همه آگهی‌ها", Files, "جست‌وجو و مرور همه منابع"],
+          ["/auctions", "مزایده‌ها", Gavel, "آگهی‌های مزایده و حراج"],
+          ["/tenders", "مناقصه‌ها", Files, "فراخوان‌های مناقصه"],
+        ].map(([path, label, Icon, description]) =>
+          <a className="home-link-card" key={path} href={path} onClick={event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             onNavigate(path);
-          }}>{label}</a>)}
+          }}>
+            <span className="home-link-card__icon"><Icon size={20} aria-hidden="true" /></span>
+            <span className="home-link-card__copy"><strong>{label}</strong><small>{description}</small></span>
+            <ChevronLeft className="home-link-card__arrow" size={18} aria-hidden="true" />
+          </a>)}
       </nav>
     </section>}
     {mini && action && <button className="quick-mini" onClick={restore}>{action.title} · {fa(state?.overall_progress_percent)}٪</button>}
