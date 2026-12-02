@@ -75,7 +75,7 @@ export default function Settings({ theme, onThemeToggle }) {
           <section className="page-heading">
             <div>
               <span className="eyebrow">شخصی‌سازی سامانه</span>
-              <h1>تنظیمات سایت</h1>
+              <h1>تنظیمات</h1>
               <p>ظاهر سامانه و کلیدواژه‌های تشخیص مزایده‌ها و مناقصه‌های مرتبط را مدیریت کنید.</p>
             </div>
           </section>

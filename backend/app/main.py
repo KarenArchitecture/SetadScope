@@ -1242,11 +1242,12 @@ def reserve_collection_batch(batch_key: str, initial: dict, *, include_tenders: 
 
 QuickKind = Literal[
     "auctions", "tenders_recent", "auctions_weekly", "tenders_weekly",
-    "tenders", "auctions_golestan", "keywords",
+    "tenders", "auctions_golestan", "keywords", "daily", "weekly", "golestan",
 ]
 
 
 class QuickScope(BaseModel):
+    notice_types: list[Literal["auction", "tender"]] = Field(default_factory=lambda: ["auction", "tender"], min_length=1, max_length=2)
     categories: list[AuctionCategory] = Field(min_length=1, max_length=5)
     collection_group: AuctionBatchGroup = "all"
 
@@ -1260,23 +1261,32 @@ def start_quick(kind: QuickKind, background_tasks: BackgroundTasks, scope: Quick
         "auctions_golestan": "auctions",
         "keywords": "global",
     }.get(kind, kind)
-    if scope is not None and section != "auctions":
+    combined = kind in {"daily", "weekly", "golestan"}
+    if scope is not None and section != "auctions" and not combined:
         raise HTTPException(422, "محدودهٔ مزایده فقط برای گزارش‌های مزایده قابل انتخاب است.")
-    sources = auction_batch_sources(scope.collection_group, scope.categories) if scope else section_sources(section)
+    if combined:
+        selection = scope or QuickScope(categories=list(AUCTION_CATEGORY_LABELS))
+        sources = ()
+        if "auction" in selection.notice_types:
+            sources += auction_batch_sources(selection.collection_group, selection.categories)
+        if "tender" in selection.notice_types:
+            sources += section_sources("tenders")
+    else:
+        sources = auction_batch_sources(scope.collection_group, scope.categories) if scope else section_sources(section)
     if not sources:
         raise HTTPException(422, "برای محدودهٔ انتخابی منبعی وجود ندارد.")
     key = f"quick:{kind}"
     initial = initial_global_collection_state(total_sources=len(sources))
     initial["strategy"] = "full"
-    if kind in {"auctions", "tenders_recent", "auctions_weekly", "tenders_weekly"}:
-        weekly = kind.endswith("_weekly")
+    if kind in {"auctions", "tenders_recent", "auctions_weekly", "tenders_weekly", "daily", "weekly"}:
+        weekly = kind == "weekly" or kind.endswith("_weekly")
         now = datetime.now(timezone.utc)
         initial.update(
             strategy="weekly" if weekly else "recent",
             publication_from=(now - timedelta(hours=168 if weekly else 24)).isoformat(),
             publication_to=now.isoformat(),
         )
-    state = reserve_collection_batch(key, initial, include_tenders=section in {"tenders", "global"})
+    state = reserve_collection_batch(key, initial, include_tenders=any(source["kind"] == "tenders" for source in sources))
     background_tasks.add_task(run_collection_batch, key, sources)
     return state
 

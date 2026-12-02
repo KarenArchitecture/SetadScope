@@ -11,7 +11,7 @@ import { getApiHealth } from "./services/api";
 
 function resolvePage() {
   if (window.location.pathname.startsWith("/search")) return "search";
-  if (window.location.pathname === "/quick") return "quick";
+  if (["/", "/quick"].includes(window.location.pathname)) return "quick";
   if (window.location.pathname.startsWith("/settings")) return "settings";
   return dashboardListings.find(({ path }) => window.location.pathname.startsWith(path))?.page ?? defaultListing.page;
 }
@@ -82,9 +82,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (window.location.pathname === "/") {
-      window.history.replaceState({}, "", "/auctions");
-    }
     const handlePopState = () => {
       setLocationSearch(window.location.search);
       setPage(resolvePage());
@@ -158,7 +155,7 @@ export default function App() {
             onNavigate={navigate}
             initialQuery={initialQuery}
           />
-          <QuickActions visible={page === "quick"} />
+          <QuickActions onNavigate={navigate} visible={page === "quick"} />
           {page === "quick" ? null : page === "settings"
             ? <Settings key={routeVersion} theme={theme} onThemeToggle={onThemeToggle} />
             : page === "search"

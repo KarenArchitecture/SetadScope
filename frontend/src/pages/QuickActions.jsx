@@ -9,15 +9,30 @@ const categories = {
 };
 const groups = { executive_agencies: "دستگاه‌های اجرایی", amval_tamliki: "اموال تملیکی" };
 const auctionCategories = Object.keys(categories);
-const defaultScope = { categories: auctionCategories, groups: Object.keys(groups) };
+const noticeTypes = { auction: "مزایده", tender: "مناقصه" };
+const defaultScope = { notice_types: Object.keys(noticeTypes), categories: auctionCategories, groups: Object.keys(groups) };
 
 function reportScope(selection) {
   return {
-    categories: selection.categories,
+    notice_types: selection.notice_types,
+    categories: selection.notice_types.includes("auction") ? selection.categories : auctionCategories,
     collection_group: selection.groups.length === 1 ? selection.groups[0] : "all",
   };
 }
 const actions = {
+  daily: {
+    title: "گزارش ۲۴ ساعت اخیر", icon: CalendarDays, source: "search", combined: true,
+    text: "آگهی‌های مهلت‌دار منطبق با کلیدواژه‌ها", recent: true,
+  },
+  weekly: {
+    title: "گزارش هفته اخیر", icon: CalendarDays, source: "search", combined: true,
+    text: "آگهی‌های مهلت‌دار منطبق با کلیدواژه‌ها", recent: true, hours: 168,
+  },
+  golestan: {
+    title: "گزارش گلستان", icon: MapPin, source: "search", combined: true,
+    text: "آگهی‌های منتشرشده و مهلت‌دار استان گلستان",
+    filters: { province: "گلستان", state: "PUBLISHED" }, sortBy: "deadline_at",
+  },
   auctions: {
     title: "مزایده‌های ۲۴ ساعت اخیر", icon: CalendarDays, source: "auctions",
     text: "مزایده‌های مهلت‌دار، از جدیدترین آگهی",
@@ -70,7 +85,11 @@ function exportHref(action, state, scope) {
     sort_dir: action.recent ? "desc" : "asc",
     ...action.filters,
     ...windowParams,
-    ...scope,
+    ...(action.combined ? {
+      kind: scope.notice_types.length === 1 ? scope.notice_types[0] : "all",
+      auction_categories: scope.categories,
+      auction_group: scope.collection_group,
+    } : scope),
   });
   return "/api/" + action.source + "/export.xlsx?" + params.toString();
 }
@@ -78,11 +97,14 @@ function exportHref(action, state, scope) {
 const key = "setadscope.quickRun";
 const fa = value => Number(value || 0).toLocaleString("fa-IR");
 
-export default function QuickActions({ visible }) {
+export default function QuickActions({ visible, onNavigate }) {
   const modal = useRef(null);
   const settings = useRef(null);
   const [scopes, setScopes] = useState({});
   const [editing, setEditing] = useState(null);
+  const editingAuctions = editing?.notice_types.includes("auction");
+  const invalidScope = editing && (!editing.notice_types.length ||
+    (editingAuctions && (!editing.categories.length || !editing.groups.length)));
   function openSettings(kind) {
     setEditing({ kind, ...(scopes[kind] ?? defaultScope) });
     settings.current.showModal();
@@ -141,7 +163,7 @@ export default function QuickActions({ visible }) {
     restore();
     if (job || starting.current) return;
     starting.current = true;
-    const scope = actions[kind].source === "auctions" ? reportScope(scopes[kind] ?? defaultScope) : undefined;
+    const scope = actions[kind].combined ? reportScope(scopes[kind] ?? defaultScope) : undefined;
     setJob({ kind, scope });
     setState(null); setError(""); setExportDone(false); setStopping(false);
     try {
@@ -179,10 +201,12 @@ export default function QuickActions({ visible }) {
   }
 
   return <div className="quick-actions">
-    {visible && <section className="dashboard-content"><h1>دسترسی سریع</h1>
-      <div className="quick-grid">{Object.entries(actions).map(([kind, item]) =>
-        <article key={kind} className="quick-card">
-          {item.source === "auctions" && <button type="button" className="quick-settings"
+    {visible && <section className="dashboard-content"><h1>خانه</h1>
+      <h2 className="home-heading">دسترسی سریع</h2>
+      <div className="quick-grid">{["daily", "weekly", "golestan", "keywords"].map(kind => {
+        const item = actions[kind];
+        return <article key={kind} className="quick-card">
+          {item.combined && <button type="button" className="quick-settings"
             title="تنظیم محدودهٔ گزارش" aria-label={"تنظیم محدودهٔ " + item.title}
             onClick={() => openSettings(kind)}><Settings size={18} /></button>}
           <item.icon size={40} aria-hidden="true" />
@@ -194,35 +218,53 @@ export default function QuickActions({ visible }) {
               <RefreshCw size={15} aria-hidden="true" />
               اسکن + اکسل
             </button>
-            <ExcelExportButton href={exportHref(item, null, item.source === "auctions" ? reportScope(scopes[kind] ?? defaultScope) : undefined)}
+            <ExcelExportButton href={exportHref(item, null, item.combined ? reportScope(scopes[kind] ?? defaultScope) : undefined)}
               label="فقط اکسل" filename={item.title + ".xlsx"} />
           </div>
-        </article>)}</div></section>}
+        </article>;
+      })}</div>
+      <nav className="home-links" aria-label="مرور آگهی‌ها">
+        <h2 className="home-heading">مرور آگهی‌ها</h2>
+        {[["/auctions", "مزایده‌ها"], ["/tenders", "مناقصه‌ها"], ["/search", "همه آگهی‌ها"]].map(([path, label]) =>
+          <a className="button" key={path} href={path} onClick={event => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onNavigate(path);
+          }}>{label}</a>)}
+      </nav>
+    </section>}
     {mini && action && <button className="quick-mini" onClick={restore}>{action.title} · {fa(state?.overall_progress_percent)}٪</button>}
     <dialog ref={settings} aria-labelledby="quick-settings-title" onClose={() => setEditing(null)}>
       {editing && <form onSubmit={event => {
         event.preventDefault();
-        const { kind, categories, groups } = editing;
-        if (!categories.length || !groups.length) return;
-        setScopes(current => ({ ...current, [kind]: { categories, groups } }));
+        const { kind, ...selection } = editing;
+        if (invalidScope) return;
+        setScopes(current => ({ ...current, [kind]: selection }));
         settings.current.close();
       }}>
         <h2 id="quick-settings-title">{actions[editing.kind].title}</h2>
+        <fieldset className="quick-notice-types">
+          <legend>نوع آگهی</legend>
+          {Object.entries(noticeTypes).map(([value, label]) =>
+            <label key={value}><input type="checkbox" checked={editing.notice_types.includes(value)}
+              onChange={() => toggleOption("notice_types", value)} /> {label}</label>)}
+        </fieldset>
         <div className="quick-settings-columns" dir="rtl">
           {[["groups", "مجموعه", groups], ["categories", "نوع مزایده", categories]].map(([field, label, options]) =>
-            <fieldset key={field}>
+            <fieldset key={field} disabled={!editingAuctions}>
               <legend>{label}</legend>
               {Object.entries(options).map(([value, name]) =>
                 <label key={value}><input type="checkbox" checked={editing[field].includes(value)}
                   onChange={() => toggleOption(field, value)} /> {name}</label>)}
             </fieldset>)}
         </div>
-        {(!editing.categories.length || !editing.groups.length) &&
-          <p role="status">حداقل یک نوع مزایده و یک مجموعه انتخاب کنید.</p>}
+        {invalidScope && <p role="status">{editing.notice_types.length
+          ? "حداقل یک نوع مزایده و یک مجموعه انتخاب کنید."
+          : "حداقل یک نوع آگهی انتخاب کنید."}</p>}
         <div className="quick-confirm-actions">
           <button type="button" className="button" onClick={() => settings.current.close()}>انصراف</button>
           <button type="submit" className="button button--primary"
-            disabled={!editing.categories.length || !editing.groups.length}>اعمال</button>
+            disabled={invalidScope}>اعمال</button>
         </div>
       </form>}
     </dialog>

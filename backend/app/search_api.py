@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from sqlalchemy import case, func, or_, select, union_all
+from sqlalchemy import and_, case, func, or_, select, union_all
 from sqlalchemy.orm import Session
 
 from app.listing_types import LISTING_TYPES
@@ -304,6 +304,9 @@ def export_global_search(
     sort_by: str = Query("announcement_at"),
     prioritize_golestan: bool = False,
     sort_dir: Literal["asc", "desc"] = "desc",
+    auction_categories: Annotated[list[Literal["movable", "immovable", "rental", "minor", "clearance"]] | None, Query()] = None,
+    auction_group: Literal["all", "executive_agencies", "amval_tamliki"] = "all",
+    recent_hours: Annotated[int | None, Query(ge=1, le=168)] = None,
     selected_records: list[str] | None = Body(default=None, embed=True),
     advanced: AdvancedSearchFilters = Depends(),
     progress: ExportProgress | None = Depends(track_excel_export),
@@ -339,6 +342,17 @@ def export_global_search(
         query = select(rows).where(*advanced.conditions(rows))
         if kind != "all":
             query = query.where(rows.c.record_type == kind)
+
+        if auction_categories or auction_group != "all":
+            auction_conditions = []
+            if auction_categories:
+                auction_conditions.append(rows.c.category.in_(auction_categories))
+            if auction_group != "all":
+                auction_conditions.append(rows.c.collection_group == auction_group)
+            query = query.where(or_(rows.c.record_type != "auction", and_(*auction_conditions)))
+        if recent_hours:
+            now = datetime.now(timezone.utc)
+            query = query.where(rows.c.announcement_at.between(now - timedelta(hours=recent_hours), now))
 
     column = rows.c[SORT_COLUMNS[sort_by]]
     if sort_by == "category":

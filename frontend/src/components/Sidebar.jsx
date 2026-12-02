@@ -1,12 +1,12 @@
-import { Activity, Zap, ChevronsLeft, ChevronsRight, Database, Files, Settings2 } from "lucide-react";
+import { Activity, House, ChevronsLeft, ChevronsRight, Files, Settings2 } from "lucide-react";
 
 import { dashboardListings } from "../listingTypes";
 
 const LINKS = [
+  { page: "quick", path: "/", title: "خانه", icon: House },
   { page: "search", path: "/search", title: "همه آگهی‌ها", icon: Files },
   ...dashboardListings,
-  { page: "quick", path: "/quick", title: "دسترسی سریع", icon: Zap },
-  { page: "settings", path: "/settings", title: "تنظیمات سایت", icon: Settings2 },
+  { page: "settings", path: "/settings", title: "تنظیمات", icon: Settings2 },
 ];
 
 export default function Sidebar({ page, onNavigate, collapsed, onToggle }) {
@@ -21,7 +21,7 @@ export default function Sidebar({ page, onNavigate, collapsed, onToggle }) {
       aria-label="ناوبری اصلی SetadScope"
     >
       <div className="sidebar__top">
-        <a className="brand" href="/auctions" onClick={(event) => go(event, "/auctions")} aria-label="SetadScope">
+        <a className="brand" href="/" onClick={(event) => go(event, "/")} aria-label="SetadScope">
           <span className="brand__mark"><Activity size={21} strokeWidth={2.1} /></span>
           <span className="brand__name">Setad<span>Scope</span></span>
         </a>
@@ -56,17 +56,6 @@ export default function Sidebar({ page, onNavigate, collapsed, onToggle }) {
             <span className="sidebar-nav__label">{title}</span>
           </a>
         ))}
-        <span
-          className="sidebar-nav__item sidebar-nav__item--muted"
-          aria-label="منابع داده، به‌زودی"
-          title={collapsed ? "منابع داده، به‌زودی" : undefined}
-        >
-          <span className="sidebar-nav__icon"><Database size={19} strokeWidth={1.9} /></span>
-          <span className="sidebar-nav__label">
-            منابع داده
-            <small className="sidebar-nav__soon">به‌زودی</small>
-          </span>
-        </span>
       </nav>
 
       <div className="sidebar__bottom">

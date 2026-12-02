@@ -7,8 +7,8 @@ import { dashboardListings } from "../listingTypes";
 const PAGE_TITLES = {
   ...Object.fromEntries(dashboardListings.map(({ page, title }) => [page, title])),
   search: "همه آگهی‌ها",
-  quick: "دسترسی سریع",
-  settings: "تنظیمات سایت",
+  quick: "خانه",
+  settings: "تنظیمات",
 };
 
 export default function Topbar({

@@ -69,3 +69,11 @@
 .quick-settings-columns fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 8px; }
 .quick-settings-columns label { display: block; padding-block: 4px; cursor: pointer; }
 .quick-settings-columns input { accent-color: var(--accent); }
+
+.home-heading { font-size: 1rem; margin-block: 20px 12px; }
+.home-links { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-block-start: 24px; }
+.home-links .home-heading { flex-basis: 100%; margin-block-start: 0; }
+.quick-notice-types { margin-block-start: 16px; border: 1px solid var(--border); border-radius: 8px; }
+.quick-notice-types label { display: inline-block; margin-inline-end: 16px; }
+.quick-notice-types input { accent-color: var(--accent); }
+.quick-settings-columns fieldset:disabled { opacity: .55; }
