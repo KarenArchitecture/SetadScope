@@ -37,6 +37,7 @@ from app.auction_category_jobs import category_raw_dir, latest_category_files, p
 from app.excel_api import ExportProgress, excel_download, router as excel_router, track_excel_export
 from app.services.keyword_settings import SETTING_KEY, configured_keywords, validate_keywords
 from app.services.listing_filters import announced_today, date_range
+from app.services.retention import deadline_status, future_deadline, purge_expired
 from app.services.setad_source_view import SetadSourceError, fetch_notice_view
 from app.services.tender_ingestion import RAW_DIR as TENDER_RAW_DIR, SOURCE as TENDER_SOURCE, import_tender_pages
 from app.tender_jobs import latest_tender_run_files
@@ -46,7 +47,28 @@ from app.search_api import router as global_search_router
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     initialize_database()
-    yield
+
+    def sweep():
+        with SessionLocal() as db:
+            purge_expired(db)
+            db.commit()
+
+    sweep()
+    stopped = threading.Event()
+
+    def retention_loop():
+        while not stopped.wait(60):
+            try:
+                sweep()
+            except Exception:
+                logging.getLogger(__name__).exception("Expired notice cleanup failed")
+
+    worker = threading.Thread(target=retention_loop, name="setad-retention", daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stopped.set()
 
 
 app = FastAPI(title="SetadScope API", version="0.5.0", lifespan=lifespan)
@@ -406,7 +428,7 @@ def run_collection_job(
             raw_dir = base_dir / "updates"
             collector_args.extend(["--raw-dir", str(raw_dir)])
 
-        if (kind == "auctions" and category == "clearance" and group == "executive_agencies"
+        if (kind == "auctions" and category == "clearance"
                 and operation.get("collection_province") == "گلستان"):
             env["SETADSCOPE_EXECUTIVE_CLEARANCE_SCOPE"] = "golestan"
             raw_dir = category_raw_dir(group, category) / "golestan"
@@ -547,6 +569,10 @@ def run_collection_job(
                     incomplete_reason=reason if incomplete else None,
                     **import_options,
                 )
+
+        with SessionLocal() as session:
+            totals["expired_removed"] = purge_expired(session)
+            session.commit()
 
         try:
             totals["raw_files_removed"] = prune_previous_runs(files, partial=incomplete)
@@ -900,10 +926,8 @@ def filtered_query(
     now = datetime.now(timezone.utc)
     announcement_date = func.coalesce(Auction.site_show_start_at, Auction.publish_start_at)
 
-    if status == "active":
-        query = query.where(Auction.proposal_deadline > now)
-    elif status == "archive":
-        query = query.where(Auction.proposal_deadline <= now)
+    # Legacy status parameters cannot expose expired or undated records.
+    query = query.where(Auction.proposal_deadline > now)
     if search and search.strip():
         term = f"%{search.strip()}%"
         query = query.where(
@@ -968,7 +992,7 @@ def auction_archive_stats(
     collection_group: str = "all",
     categories: list[AuctionCategory] | None = None,
 ) -> dict[str, int]:
-    scope = _auction_group_scope(category, collection_group, categories)
+    scope = [*_auction_group_scope(category, collection_group, categories), future_deadline(Auction.proposal_deadline)]
     total = db.scalar(select(func.count(Auction.id)).where(*scope)) or 0
     matched_total = db.scalar(
         select(func.count(Auction.id)).where(*scope, Auction.has_keyword_match.is_(True))
@@ -1005,7 +1029,7 @@ def auction_filter_options(
     collection_group: str = "all",
     categories: list[AuctionCategory] | None = None,
 ) -> dict[str, list]:
-    scope = _auction_group_scope(category, collection_group, categories)
+    scope = [*_auction_group_scope(category, collection_group, categories), future_deadline(Auction.proposal_deadline)]
     provinces = db.scalars(
         select(Auction.province)
         .where(*scope, Auction.province.is_not(None))
@@ -1642,7 +1666,7 @@ def export_auctions(
     if sort_by not in ORDER_FIELDS:
         raise HTTPException(status_code=422, detail="Unsupported sort_by column")
     query = (
-        select(Auction).where(Auction.id.in_(set(selected_ids)))
+        select(Auction).where(Auction.id.in_(set(selected_ids)), future_deadline(Auction.proposal_deadline))
         if selected_ids
         else filtered_query(
             status, search, province, city, state,
@@ -1658,16 +1682,16 @@ def export_auctions(
     priority = [case((func.trim(Auction.province).ilike("%گلستان%"), 0), else_=1)] if prioritize_golestan else []
     query = query.order_by(*priority, ordering, Auction.id.asc())
     headers = [
-        "شناسه", "مجموعه", "دسته", "عنوان", "عنوان مورد", "نوع قیمت", "شرح کلی", "کلمات منطبق", "سازمان", "استان", "شهر",
+        "شناسه", "شماره مزایده / حراج", "مجموعه", "دسته", "عنوان", "عنوان مورد", "نوع قیمت", "شرح کلی", "کلمات منطبق", "سازمان", "استان", "شهر",
         "تاریخ اعلام در سایت", "شروع پیشنهاد", "مهلت پیشنهاد", "مهلت دریافت اسناد",
         "مبلغ پایه (واحد تأییدنشده)", "مبلغ سپرده (واحد تأییدنشده)",
-        "تاریخ اعلام برنده", "تاریخ بازگشایی", "شماره آگهی", "لینک منبع",
+        "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع",
     ]
 
     def export_rows():
         for a in db.scalars(query).yield_per(500):
             yield [
-                excel_safe(a.source_party_id), COLLECTION_GROUP_LABELS.get(a.collection_group, a.collection_group), AUCTION_CATEGORY_LABELS.get(a.category, a.category),
+                excel_safe(a.source_party_id), excel_safe(a.auction_no), COLLECTION_GROUP_LABELS.get(a.collection_group, a.collection_group), AUCTION_CATEGORY_LABELS.get(a.category, a.category),
                 excel_safe(a.title), excel_safe(a.item_title), excel_safe(a.price_type),
                 excel_safe(a.description), excel_safe(", ".join(a.matched_keywords or [])),
                 excel_safe(a.organization), excel_safe(a.province), excel_safe(a.city),
@@ -1676,21 +1700,21 @@ def export_auctions(
                 persian_timestamp(a.document_deadline),
                 a.base_total_price, a.trust_amount,
                 persian_timestamp(a.winner_announce_at), persian_timestamp(a.opening_at),
-                excel_safe(a.auction_no), excel_safe(a.source_url),
+                excel_safe(a.source_url),
             ]
 
     return excel_download(
         db, query, progress, "setadscope_auctions.xlsx",
         "مزایده‌ها", "SetadScopeAuctions", headers, export_rows,
-        widths=[23, 22, 17, 52, 44, 22, 65, 32, 38, 20, 20, 25, 25, 25, 25, 27, 27, 25, 25, 22, 52],
-        numeric_columns=(16, 17),
+        widths=[23, 26, 22, 17, 52, 44, 22, 65, 32, 38, 20, 20, 25, 25, 25, 25, 27, 27, 25, 25, 52],
+        numeric_columns=(17, 18),
     )
 
 
 @app.get("/api/auctions/{auction_id}")
 def get_auction(auction_id: int, db: Session = Depends(get_db)):
     row = db.get(Auction, auction_id)
-    if row is None:
+    if row is None or deadline_status(row.proposal_deadline) != "active":
         raise HTTPException(status_code=404, detail="Auction listing not found")
     return {**auction_to_dict(row), "raw_payload": row.raw_payload}
 
@@ -1698,7 +1722,7 @@ def get_auction(auction_id: int, db: Session = Depends(get_db)):
 @app.get("/api/auctions/{auction_id}/source-view", response_class=HTMLResponse)
 def get_auction_source_view(auction_id: int, db: Session = Depends(get_db)):
     row = db.get(Auction, auction_id)
-    if row is None:
+    if row is None or deadline_status(row.proposal_deadline) != "active":
         raise HTTPException(status_code=404, detail="Auction listing not found")
     if (
         row.collection_group != "executive_agencies"

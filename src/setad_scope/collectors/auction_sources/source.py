@@ -77,7 +77,10 @@ def build_centralboard_clearance_source(collection_group: str, *, legacy: bool =
         expected_organization_id = None
     elif collection_group == "amval_tamliki":
         source = "setad_clearance_amval_tamliki"
-        fixed_params = (("tagCode", "342"), ("selectedOrganization", "5315"), *common_params)
+        fixed_params = (("tagCode", "342"), ("selectedOrganization", "5315"), *(
+            (key, "newerInsertDate,desc" if key == "sort" else value)
+            for key, value in common_params
+        ))
         expected_organization_id = "5315"
     else:
         raise ValueError(f"Unsupported Central Board collection group: {collection_group}")

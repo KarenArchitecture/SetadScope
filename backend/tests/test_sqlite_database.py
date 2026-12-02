@@ -253,3 +253,18 @@ def test_legacy_judicial_haraj_is_archived_without_removing_valid_or_unknown_row
     assert set(sqlite_session.scalars(select(Auction.source_party_id))) == {"haraj", "unknown"}
     assert sqlite_session.execute(text("SELECT source_party_id FROM legacy_judicial_haraj")).scalars().all() == ["judicial"]
     assert "tagCode=343" in sqlite_session.scalar(select(Auction.source_url).where(Auction.source_party_id == "haraj"))
+
+
+def test_retention_deletes_only_expired_and_keeps_future(sqlite_session):
+    from app.services.retention import purge_expired
+    now = datetime.now(timezone.utc)
+    for label, deadline in (("expired", now - timedelta(seconds=1)), ("future", now + timedelta(days=1)), ("unknown", None)):
+        sqlite_session.add(Auction(source="setad_main_estate", source_party_id=label,
+            collection_group="executive_agencies", category="movable", raw_payload={}, proposal_deadline=deadline))
+        sqlite_session.add(Tender(source="setad_tender", source_tender_id=label,
+            raw_payload={}, proposal_deadline_at=deadline))
+    sqlite_session.commit()
+    assert purge_expired(sqlite_session, now) == {"auctions": 1, "tenders": 1}
+    sqlite_session.commit()
+    assert set(sqlite_session.scalars(select(Auction.source_party_id))) == {"future", "unknown"}
+    assert set(sqlite_session.scalars(select(Tender.source_tender_id))) == {"future", "unknown"}

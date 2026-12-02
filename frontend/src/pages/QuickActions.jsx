@@ -30,8 +30,8 @@ const actions = {
   },
   golestan: {
     title: "گزارش گلستان", icon: MapPin, source: "search", combined: true,
-    text: "آگهی‌های منتشرشده و مهلت‌دار استان گلستان",
-    filters: { province: "گلستان", state: "PUBLISHED" }, sortBy: "deadline_at",
+    text: "آگهی‌های مهلت‌دار استان گلستان",
+    filters: { province: "گلستان" }, sortBy: "deadline_at",
   },
   auctions: {
     title: "مزایده‌های ۲۴ ساعت اخیر", icon: CalendarDays, source: "auctions",
@@ -55,13 +55,13 @@ const actions = {
   },
   tenders: {
     title: "مناقصه‌های گلستان", icon: MapPin, source: "tenders",
-    text: "آگهی‌های منتشرشده و مهلت‌دار استان گلستان",
-    filters: { province: "گلستان", state: "PUBLISHED" }, sortBy: "proposal_deadline_at",
+    text: "آگهی‌های مهلت‌دار استان گلستان",
+    filters: { province: "گلستان" }, sortBy: "proposal_deadline_at",
   },
   auctions_golestan: {
     title: "مزایده‌های گلستان", icon: MapPin, source: "auctions",
-    text: "آگهی‌های منتشرشده و مهلت‌دار استان گلستان",
-    filters: { category: "all", categories: auctionCategories, province: "گلستان", state: "PUBLISHED" },
+    text: "آگهی‌های مهلت‌دار استان گلستان",
+    filters: { category: "all", categories: auctionCategories, province: "گلستان" },
     sortBy: "proposal_deadline",
   },
   keywords: {

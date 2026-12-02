@@ -81,10 +81,7 @@ def request_details(
     params = dict(source.fixed_params)
     if source.adapter == "centralboard":
         sort = params.pop("sort", None)
-        if is_executive_clearance(source):
-            params.update(request_filters())
-        elif requested_publication_order("insertDate"):
-            sort = "insertDate,desc"
+        params.update(request_filters())
         params.update({"pageNumber": page, "pageSize": rows})
         if sort is not None:
             params["sort"] = sort
@@ -135,6 +132,12 @@ def validate_source_context(rows: list[dict], source) -> None:
             if request_filters() and str(record.get("provinceName") or "").strip() != "گلستان":
                 raise SourceContextMismatch("Executive clearance Golestan scope mismatch; response rejected.")
 
+    if source.adapter == "centralboard" and request_filters():
+        if any(not isinstance(record, dict) or str(record.get("provinceName") or "").strip() != "گلستان" for record in rows):
+            raise SourceContextMismatch("Central Board Golestan scope mismatch; response rejected.")
+    if source.adapter == "centralboard" and source.collection_group == "amval_tamliki":
+        if any(not isinstance(record, dict) or str(record.get("tagCode")) != "342" for record in rows):
+            raise SourceContextMismatch("Amval clearance expected tagCode=342; response rejected.")
     expected_organization_id = source.expected_organization_id
     if expected_organization_id is not None:
         observed_ids = []
@@ -296,7 +299,7 @@ def _centralboard_checkpoint_identity(source, rows: int) -> dict:
         "base_url": source.base_url,
         "path": source.path,
         "fixed_params": [[key, value] for key, value in source.fixed_params],
-        "request_filters": request_filters() if is_executive_clearance(source) else {},
+        "request_filters": request_filters() if source.adapter == "centralboard" else {},
         "rows": rows,
     }
 
@@ -649,17 +652,12 @@ def _collect_centralboard(
                 resume_records_saved=0,
                 message=f"دریافت {completed} از {last - start_page + 1} صفحه {group}/{category}",
             )
-            # Executive haraj has no verified publication timestamp/order. Scan all pages.
-            if not is_executive_clearance(source) and (boundary.known or boundary.lower is not None):
-                from app.services.auction_ingestion import project_auction
-                if boundary.reached(items, lambda row: project_auction(row, category, collection_group=group)):
-                    stopped_at_boundary = True
-                    break
+            # Neither haraj feed has verified chronological ordering; scan every page.
             if page < last and delay:
                 time.sleep(delay)
 
         complete_source = (
-            not (is_executive_clearance(source) and request_filters())
+            not request_filters()
             and start_page == 0
             and last == final_source_page
             and len(page_summaries) >= total_pages
@@ -674,7 +672,7 @@ def _collect_centralboard(
             "rows_saved": total_fetched,
             "pages": page_summaries,
             "complete_source": complete_source,
-            "request_filters": request_filters() if is_executive_clearance(source) else {},
+            "request_filters": request_filters() if source.adapter == "centralboard" else {},
             "stopped_at_boundary": stopped_at_boundary,
             "source_page_base": 0,
             "resumed": resumed,

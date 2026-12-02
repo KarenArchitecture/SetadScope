@@ -206,7 +206,7 @@ def test_group_registry_keeps_clearance_sources_independent():
     assert amval_params["selectedOrganization"] == "5315"
     assert amval_params["pageNumber"] == 0
     assert amval_params["pageSize"] == 5
-    assert amval_params["sort"] == "score,desc"
+    assert amval_params["sort"] == "newerInsertDate,desc"
     assert source_for("clearance", "amval_tamliki").default_rows == 10
 
     assert resolve_collection_group("clearance") == "executive_agencies"
@@ -664,7 +664,7 @@ def test_executive_clearance_scope_and_legacy(monkeypatch):
     assert local["selectedCities"] == ",".join(GOLESTAN_CITIES)
     assert local["pageNumber"] == 1
     _, amval = request_details("clearance", 0, 10, "amval_tamliki")
-    assert "selectedCities" not in amval
+    assert amval["selectedCities"] == ",".join(GOLESTAN_CITIES)
     source = source_for("clearance")
     validate_source_context([{"tagCode": 343, "provinceName": "گلستان"}], source)
     with pytest.raises(SourceContextMismatch):

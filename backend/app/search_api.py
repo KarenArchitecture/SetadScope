@@ -121,10 +121,7 @@ def _searchable_rows(
         query = query.where(columns.collection_group == collection_group)
     if matched_only:
         query = query.where(columns.has_keyword_match.is_(True))
-    if status != "all":
-        now = datetime.now(timezone.utc)
-        deadline = columns.deadline_at
-        query = query.where(deadline > now if status == "active" else deadline <= now)
+    query = query.where(columns.deadline_at > datetime.now(timezone.utc))
     return query.subquery("global_listings")
 
 
@@ -368,7 +365,7 @@ def export_global_search(
 
     headers = [
         "شناسه رکورد", "نوع معامله", "مجموعه", "دسته مزایده", "منبع",
-        "شماره آگهی", "عنوان", "سازمان برگزارکننده", "استان", "شهر",
+        "شماره مزایده / حراج / مناقصه", "عنوان", "سازمان برگزارکننده", "استان", "شهر",
         "تاریخ اعلام", "مهلت پیشنهاد", "مبلغ پایه", "واحد پول",
         "وضعیت", "مرتبط با کلیدواژه‌ها", "نوع فراخوان", "مهلت دریافت اسناد",
     ]

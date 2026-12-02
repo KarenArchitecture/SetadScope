@@ -10,6 +10,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app.db.models import Auction, IngestionRun
+from sqlalchemy import delete
+from app.services.retention import deadline_status, purge_expired
 from app.db.upsert import insert_for_session
 from app.services.date_normalization import parse_setad_datetime
 from app.services.ingestion import to_decimal
@@ -248,6 +250,8 @@ def import_auction_pages(
         "unchanged": 0,
         "skipped_missing_id": 0,
         "skipped_invalid_record": 0,
+        "skipped_expired": 0,
+        "skipped_unknown_deadline": 0,
         "unknown_publication": 0,
     }
     # Keep the legacy constructor shape for downstream source-contract checks;
@@ -271,6 +275,14 @@ def import_auction_pages(
                 )
                 if item is None:
                     totals["skipped_missing_id" if status == "missing_id" else "skipped_invalid_record"] += 1
+                    continue
+                deadline = deadline_status(item["proposal_deadline"])
+                if deadline != "active":
+                    if deadline == "expired":
+                        totals["skipped_expired"] += 1
+                        db.execute(delete(Auction).where(Auction.collection_group == item["collection_group"], Auction.source == item["source"], Auction.source_party_id == item["source_party_id"]))
+                    else:
+                        totals["skipped_unknown_deadline"] += 1
                     continue
                 if publication_filter is not None:
                     publication = item["site_show_start_at"] or item["publish_start_at"]
@@ -324,6 +336,7 @@ def import_auction_pages(
                 db.commit()
             if progress_callback:
                 progress_callback({"pages_completed": i, "total_pages": len(paths), **totals})
+        purge_expired(db)
         run = db.get(IngestionRun, run_id)
         run.status = "failed" if incomplete_reason else "success"
         run.error = incomplete_reason
@@ -331,6 +344,8 @@ def import_auction_pages(
         run.fetched = totals["fetched"]
         run.matched = totals["matched"]
         run.stored = totals["stored"]
+        run.skipped_expired = totals["skipped_expired"]
+        run.skipped_unknown_deadline = totals["skipped_unknown_deadline"]
         db.commit()
         return totals
     except Exception as exc:
