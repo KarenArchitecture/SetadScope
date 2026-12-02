@@ -138,3 +138,18 @@ def test_selected_export_cannot_bypass_deadline_and_auction_number_is_text(clien
     assert list(sheet.values)[1][0:2] == ("export-auction", "3105091263000008")
     assert sheet.max_row == 2
     assert client_with_data.get("/api/auctions", params={"status": "archive"}).json()["total"] == 0
+
+
+def test_manual_cleanup_requires_confirmation_and_preserves_active(client_with_data, sqlite_engine):
+    with Session(sqlite_engine) as db:
+        db.add(Auction(source_party_id="cleanup-expired", raw_payload={},
+                       proposal_deadline=datetime.now(timezone.utc) - timedelta(seconds=1)))
+        db.commit()
+    endpoint = "/api/settings/database/cleanup"
+    assert client_with_data.post(endpoint, json={"confirmed": False}).status_code == 422
+    response = client_with_data.post(endpoint, json={"confirmed": True})
+    assert response.status_code == 200
+    assert response.json()["removed"]["auctions"] == 1
+    with Session(sqlite_engine) as db:
+        assert db.scalar(select(Auction).where(Auction.source_party_id == "cleanup-expired")) is None
+        assert db.scalar(select(Auction).where(Auction.source_party_id == "export-auction")) is not None

@@ -606,6 +606,16 @@ def _collect_centralboard(
                 )
 
             items = extract_rows(payload, source.adapter)
+            # In incremental mode stop at the first known card, including within
+            # a page. Do not run keyword matching in the HTTP collector.
+            if boundary.known:
+                for index, row in enumerate(items):
+                    card_id = row.get("cartId") or row.get("ticketId") if isinstance(row, dict) else None
+                    if card_id is not None and (source.source, str(card_id)) in boundary.known:
+                        items = items[:index]
+                        payload = {**payload, "content": items}
+                        stopped_at_boundary = True
+                        break
             page_path = raw_dir / f"{category}_page_{page}_{stamp}.json"
             page_path.write_text(
                 json.dumps(payload, ensure_ascii=False, indent=2),
@@ -652,12 +662,15 @@ def _collect_centralboard(
                 resume_records_saved=0,
                 message=f"دریافت {completed} از {last - start_page + 1} صفحه {group}/{category}",
             )
-            # Neither haraj feed has verified chronological ordering; scan every page.
+            if stopped_at_boundary:
+                break
+            # Date-window scans still cannot assume verified chronological order.
             if page < last and delay:
                 time.sleep(delay)
 
         complete_source = (
-            not request_filters()
+            not stopped_at_boundary
+            and not request_filters()
             and start_page == 0
             and last == final_source_page
             and len(page_summaries) >= total_pages
@@ -866,7 +879,7 @@ def collect(
             )
             if boundary.known or boundary.lower is not None:
                 from app.services.auction_ingestion import project_auction
-                if boundary.reached(items, lambda row: project_auction(row, category, collection_group=group)):
+                if boundary.reached(items, lambda row: project_auction(row, category, keywords=(), collection_group=group)):
                     stopped_at_boundary = True
                     break
             if page < last and delay:

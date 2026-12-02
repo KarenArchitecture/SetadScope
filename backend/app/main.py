@@ -60,7 +60,7 @@ async def lifespan(_app: FastAPI):
     stopped = threading.Event()
 
     def retention_loop():
-        while not stopped.wait(60):
+        while not stopped.wait(15 * 60):
             try:
                 sweep()
             except Exception:
@@ -344,7 +344,8 @@ def run_collection_job(
         state_key = collection_state_key(group, category)
 
     with collection_lock:
-        operation = dict(collection_states.get(active_batch_key(), {}))
+        batch_key = active_batch_key()
+        operation = dict(collection_states.get(batch_key, {}))
     strategy = operation.get("strategy")
     started_at = datetime.now(timezone.utc).isoformat()
     initial = initial_collection_state(kind, group, category)
@@ -432,7 +433,7 @@ def run_collection_job(
             collector_args.extend(["--raw-dir", str(raw_dir)])
 
         if (kind == "auctions" and category == "clearance"
-                and operation.get("collection_province") == "گلستان"):
+                and batch_key == "quick:golestan" and operation.get("collection_province") == "گلستان"):
             env["SETADSCOPE_EXECUTIVE_CLEARANCE_SCOPE"] = "golestan"
             raw_dir = category_raw_dir(group, category) / "golestan"
             collector_args.extend(["--raw-dir", str(raw_dir)])
@@ -1060,6 +1061,22 @@ def auction_filter_options(
     }
 
 
+class DatabaseCleanupPayload(BaseModel):
+    confirmed: bool = False
+
+
+@app.post("/api/settings/database/cleanup")
+def cleanup_database(payload: DatabaseCleanupPayload, db: Session = Depends(get_db)):
+    if not payload.confirmed:
+        raise HTTPException(422, "پاک‌سازی پایگاه داده نیاز به تأیید دارد.")
+    with collection_lock:
+        if active_batch_key() or any(state.get("status") in {"collecting", "importing", "waiting_for_access", "resuming"} for state in collection_states.values()):
+            raise HTTPException(409, "ابتدا عملیات جمع‌آوری را متوقف کنید یا منتظر پایان آن بمانید.")
+        removed = purge_expired(db)
+        db.commit()
+    return {"removed": removed, "total": sum(removed.values())}
+
+
 class KeywordSettingsPayload(BaseModel):
     keywords: list[str]
 
@@ -1314,7 +1331,7 @@ def start_quick(kind: QuickKind, background_tasks: BackgroundTasks, scope: Quick
     key = f"quick:{kind}"
     initial = initial_global_collection_state(total_sources=len(sources))
     initial["strategy"] = "full"
-    if kind in {"golestan", "auctions_golestan"}:
+    if kind == "golestan" and any(source["kind"] == "auctions" and source.get("category") == "clearance" for source in sources):
         initial["collection_province"] = "گلستان"
     if kind in {"auctions", "tenders_recent", "auctions_weekly", "tenders_weekly", "daily", "weekly"}:
         weekly = kind == "weekly" or kind.endswith("_weekly")

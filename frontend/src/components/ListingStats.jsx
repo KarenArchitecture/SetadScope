@@ -4,7 +4,7 @@ const formatNumber = (value) => new Intl.NumberFormat("fa-IR").format(value ?? 0
 
 export default function ListingStats({ total, archive }) {
   const cards = [
-    [FileText, "نتایج با فیلتر فعلی", total, "کل آگهی‌های مهلت‌دار: " + formatNumber(archive?.total)],
+    [FileText, "نتایج با فیلتر فعلی", total, "آرشیو: " + formatNumber(archive?.total)],
     [MapPin, "آگهی‌های استان", archive?.golestan_total, "استان گلستان"],
     [Tags, "آگهی‌های مرتبط", archive?.matched_total, "مطابق کلیدواژه‌های تنظیم‌شده"],
   ];

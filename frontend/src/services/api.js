@@ -152,3 +152,8 @@ export async function auctionBatchOperation(collectionGroup, category, action) {
     : await api.post(url, action === "run" ? { strategy: "incremental" } : null, { params });
   return response.data;
 }
+
+export async function cleanupDatabase() {
+  const response = await api.post("/api/settings/database/cleanup", { confirmed: true });
+  return response.data;
+}

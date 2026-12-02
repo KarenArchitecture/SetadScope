@@ -49,3 +49,8 @@
   .settings-add-row { flex-direction: column; max-width: none; }
   .settings-actions > button { flex: 1; }
 }
+
+.settings-cleanup-dialog { margin:auto; width:min(460px,90vw); padding:24px; color:var(--text-primary); background:var(--surface); border:1px solid var(--border); border-radius:16px; direction:rtl; }
+.settings-cleanup-dialog::backdrop { background:#0009; backdrop-filter:blur(3px); }
+.settings-cleanup-dialog h2 { margin:0 0 12px; font-size:1.15rem; }
+.settings-cleanup-dialog p { line-height:1.9; margin:0 0 20px; }

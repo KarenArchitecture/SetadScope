@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, KeyRound, LoaderCircle, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { notifyToast } from "../utils/toast";
-import { getKeywords, updateKeywords } from "../services/api";
+import { cleanupDatabase, getKeywords, updateKeywords } from "../services/api";
 import "./Dashboard.css";
 import "./Settings.css";
 import "../styles/redesign.css";
@@ -14,6 +14,8 @@ export default function Settings({ theme, onThemeToggle }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const cleanupDialog = useRef(null);
+  const [cleaning, setCleaning] = useState(false);
   const changed = JSON.stringify(keywords) !== JSON.stringify(original);
 
   useEffect(() => {
@@ -70,6 +72,21 @@ export default function Settings({ theme, onThemeToggle }) {
     }
   }
 
+  async function runCleanup() {
+    if (cleaning) return;
+    setCleaning(true);
+    try {
+      const result = await cleanupDatabase();
+      const count = new Intl.NumberFormat("fa-IR").format(result.total);
+      notifyToast("success", count + " آگهی منقضی از پایگاه داده حذف شد.");
+      cleanupDialog.current?.close();
+    } catch (err) {
+      notifyToast("error", err.response?.data?.detail || "پاک‌سازی پایگاه داده ناموفق بود.");
+    } finally {
+      setCleaning(false);
+    }
+  }
+
   return (
     <div className="dashboard-content settings-content">
           <section className="page-heading">
@@ -95,6 +112,29 @@ export default function Settings({ theme, onThemeToggle }) {
                 تاریک {theme === "dark" && <CheckCircle2 size={16} />}
               </button>
             </div>
+          </section>
+
+          <section className="settings-card" aria-labelledby="database-heading">
+            <div className="settings-card__heading">
+              <div className="settings-card__title"><Trash2 size={20} /><h2 id="database-heading">پایگاه داده</h2></div>
+              <p>آگهی‌های منقضی هر ۱۵ دقیقه پاک می‌شوند. در صورت نیاز می‌توانید پاک‌سازی را دستی اجرا کنید.</p>
+            </div>
+            <div className="settings-actions">
+              <button type="button" className="button button--secondary" onClick={() => cleanupDialog.current?.showModal()}>
+                <Trash2 size={16} /> پاک‌سازی پایگاه داده
+              </button>
+            </div>
+            <dialog ref={cleanupDialog} className="settings-cleanup-dialog" aria-labelledby="cleanup-title"
+              onCancel={(event) => { if (cleaning) event.preventDefault(); }}>
+              <h2 id="cleanup-title">تأیید پاک‌سازی پایگاه داده</h2>
+              <p>تمام مزایده‌ها، حراج‌ها و مناقصه‌هایی که مهلت ارسال پیشنهاد آن‌ها پایان یافته است برای همیشه حذف می‌شوند. آگهی‌های مهلت‌دار، تنظیمات و تاریخچه عملیات باقی می‌مانند.</p>
+              <div className="settings-actions">
+                <button type="button" className="button button--secondary" disabled={cleaning} onClick={() => cleanupDialog.current?.close()}>انصراف</button>
+                <button type="button" className="button button--primary" disabled={cleaning} onClick={runCleanup}>
+                  {cleaning ? <LoaderCircle size={16} className="spin" /> : <Trash2 size={16} />} تأیید پاک‌سازی
+                </button>
+              </div>
+            </dialog>
           </section>
 
           <section className="settings-card" aria-labelledby="keyword-heading">

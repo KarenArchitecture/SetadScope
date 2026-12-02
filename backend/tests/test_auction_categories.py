@@ -672,3 +672,30 @@ def test_executive_clearance_scope_and_legacy(monkeypatch):
     with pytest.raises(SourceContextMismatch):
         validate_source_context([{"tagCode": 343, "provinceName": "گیلان"}], source)
     assert project_auction({"cartId": 1, "tagCode": 341}, "clearance")[0] is None
+
+
+@pytest.mark.parametrize("group", ["executive_agencies", "amval_tamliki"])
+def test_haraj_incremental_stops_at_first_known_card(tmp_path, monkeypatch, group):
+    from setad_scope.collectors import fetch_auction_categories as module
+    from setad_scope.collectors.auction_sources.registry import source_for
+    known = tmp_path / "known.json"
+    source = source_for("clearance", group)
+    known.write_text(json.dumps([[source.source, "102"]]), encoding="utf-8")
+    monkeypatch.setenv("SETADSCOPE_SCAN_BOUNDARY", json.dumps({"known_file": str(known)}))
+    monkeypatch.delenv("SETADSCOPE_EXECUTIVE_CLEARANCE_SCOPE", raising=False)
+    calls = []
+
+    def fake_fetch(*args, **kwargs):
+        page = args[2]
+        calls.append(page)
+        return {"content": [{"cartId": 101}, {"cartId": 102}, {"cartId": 103}],
+                "totalPages": 4, "totalElements": 31}
+
+    monkeypatch.setattr(module, "fetch_page", fake_fetch)
+    result = module.collect("clearance", collection_group=group, session=Mock(), raw_dir=tmp_path, delay=0)
+    assert calls == [0]
+    assert result["stopped_at_boundary"] is True
+    assert result["complete_source"] is False
+    assert result["rows_saved"] == 1
+    payload = json.loads(next(tmp_path.glob("clearance_page_*.json")).read_text(encoding="utf-8"))
+    assert payload["content"] == [{"cartId": 101}]
