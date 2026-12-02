@@ -194,8 +194,8 @@ export default function QuickActions({ visible }) {
               <RefreshCw size={15} aria-hidden="true" />
               اسکن + اکسل
             </button>
-            {!item.recent && <ExcelExportButton href={exportHref(item, null, item.source === "auctions" ? reportScope(scopes[kind] ?? defaultScope) : undefined)}
-              label="فقط اکسل" filename={item.title + ".xlsx"} />}
+            <ExcelExportButton href={exportHref(item, null, item.source === "auctions" ? reportScope(scopes[kind] ?? defaultScope) : undefined)}
+              label="فقط اکسل" filename={item.title + ".xlsx"} />
           </div>
         </article>)}</div></section>}
     {mini && action && <button className="quick-mini" onClick={restore}>{action.title} · {fa(state?.overall_progress_percent)}٪</button>}
