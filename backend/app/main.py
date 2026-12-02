@@ -1759,7 +1759,7 @@ def get_auction_source_view(auction_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail="لینک مستقیم این منبع در دسترس نیست.")
 
     try:
-        content = fetch_notice_view(row.auction_id)
+        content = fetch_notice_view(row.auction_id, row.category)
     except SetadSourceError as exc:
         logging.getLogger(__name__).warning(
             "Setad source-view failed: local_id=%s auction_id=%s auction_no=%s category=%s reason=%s",

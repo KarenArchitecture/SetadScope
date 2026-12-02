@@ -11,7 +11,14 @@ import requests
 
 EAUC_ORIGIN = "https://eauc.setadiran.ir"
 EAUC_LANDING_URL = f"{EAUC_ORIGIN}/eauc/welcome.action?gateway=setad"
-DETAIL_PATH = "/eauc/auctionDetailsViewAction-loadFormPart.action"
+# The auction-number formatters in Setad's public welcome page use a
+# different action for each grid. The item-number formatters are separate.
+DETAIL_PATHS = {
+    "movable": "/eauc/auctionDetailsViewAction-loadFormPart.action",
+    "immovable": "/eauc/immovableAuctionDetail-loadFormPart.action",
+    "rental": "/eauc/rentalAuctionDetails-load-formPart.action",
+    "minor": "/eauc/minorAuctionDetails-load-formPart.action",
+}
 
 
 class SetadSourceError(RuntimeError):
@@ -58,6 +65,7 @@ class _FragmentSanitizer(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+        self.form_actions: set[str] = set()
         self._drop_depth = 0
         self._replaced_forms = 0
 
@@ -70,7 +78,10 @@ class _FragmentSanitizer(HTMLParser):
         if tag in self.DROP_CONTENT_TAGS:
             self._drop_depth = 1
             return
-        if tag in {"form"}:
+        if tag == "form":
+            for key, value in attrs:
+                if key.lower() in {"id", "name", "action"} and value:
+                    self.form_actions.add(value.removeprefix("/eauc/").partition(".")[0])
             tag = "div"
             self._replaced_forms += 1
         if tag not in self.ALLOWED_TAGS:
@@ -129,8 +140,12 @@ class _FragmentSanitizer(HTMLParser):
             self.parts.append(f"&#{name};")
 
 
-def fetch_notice_view(auction_id: str) -> str:
+def fetch_notice_view(auction_id: str, category: str) -> str:
     """Replay Setad's welcome-page session bootstrap and its notice-detail POST."""
+    detail_path = DETAIL_PATHS.get(category)
+    if detail_path is None:
+        raise SetadSourceError("مسیر جزئیات این دسته در سامانه ستاد پشتیبانی نمی‌شود.")
+
     session = requests.Session()
     session.trust_env = False
     headers = {
@@ -145,13 +160,15 @@ def fetch_notice_view(auction_id: str) -> str:
         if not metadata.conversation:
             raise SetadSourceError("شناسه نشست صفحه از سامانه ستاد دریافت نشد.")
 
-        detail_url = f"{EAUC_ORIGIN}{DETAIL_PATH}"
         response = session.post(
-            detail_url,
+            f"{EAUC_ORIGIN}{detail_path}",
             params={"mainAction_conversation": metadata.conversation},
             data={"auctionId": auction_id, "backActionName": "welcome-home-formPart"},
             headers={
                 **headers,
+                "Accept": "*/*",
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "Origin": EAUC_ORIGIN,
                 "Referer": landing.url,
                 "X-Requested-With": "XMLHttpRequest",
             },
@@ -160,20 +177,28 @@ def fetch_notice_view(auction_id: str) -> str:
         response.raise_for_status()
     except requests.RequestException as exc:
         raise SetadSourceError("ارتباط با سامانه ستاد برای دریافت جزئیات آگهی برقرار نشد.") from exc
+    finally:
+        session.close()
 
     fragment = response.text
-    has_detail_marker = "auctionDetailsViewAction-loadFormPart" in fragment
-    has_error = "خطا در انجام عملیات مورد نظر" in fragment
+    detail_action = detail_path.rsplit("/", 1)[1].split("-", 1)[0]
+    sanitizer = _FragmentSanitizer()
+    sanitizer.feed(fragment)
+    has_detail_marker = any(
+        action.partition("-")[0] == detail_action for action in sanitizer.form_actions
+    )
+    has_error = any(message in fragment for message in (
+        "خطا در انجام عملیات مورد نظر",
+        "خطا را به مدیر سیستم یا پرسنل پشتیبانی فنی گزارش دهید",
+    ))
     if not has_detail_marker or has_error:
         # Record only diagnostic metadata; never log cookies, session IDs or raw HTML.
         logging.getLogger(__name__).warning(
-            "Setad detail response rejected: auction_id=%s http_status=%s detail_marker=%s error_marker=%s body_length=%s",
-            auction_id, response.status_code, has_detail_marker, has_error, len(fragment),
+            "Setad detail response rejected: auction_id=%s category=%s http_status=%s detail_marker=%s error_marker=%s body_length=%s",
+            auction_id, category, response.status_code, has_detail_marker, has_error, len(fragment),
         )
         raise SetadSourceError("سامانه ستاد جزئیات این آگهی را در نشست فعلی نپذیرفت.")
 
-    sanitizer = _FragmentSanitizer()
-    sanitizer.feed(fragment)
     stylesheet_tags = "\n".join(
         f'<link rel="stylesheet" href="{html.escape(href, quote=True)}">'
         for href in dict.fromkeys(metadata.stylesheets)

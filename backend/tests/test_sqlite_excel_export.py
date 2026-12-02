@@ -193,8 +193,8 @@ def test_global_search_source_view_identity_and_failure_page(client_with_data, m
     assert any(item["source"] == "setad_main_estate" and item["auction_id"] == "545030" for item in direct.json()["items"])
 
     calls = []
-    def fake_notice_view(auction_id):
-        calls.append(auction_id)
+    def fake_notice_view(auction_id, category):
+        calls.append((auction_id, category))
         return "<html>notice detail</html>"
 
     path = f"/api/auctions/{auction['id']}/source-view"
@@ -202,9 +202,9 @@ def test_global_search_source_view_identity_and_failure_page(client_with_data, m
     detail = client_with_data.get(path)
     assert detail.status_code == 200
     assert "notice detail" in detail.text
-    assert calls == ["545030"]
+    assert calls == [("545030", "movable")]
 
-    def fail(_):
+    def fail(_auction_id, _category):
         raise SetadSourceError("پاسخ ستاد نامعتبر بود")
 
     monkeypatch.setattr(main, "fetch_notice_view", fail)
