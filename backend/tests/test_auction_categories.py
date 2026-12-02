@@ -368,16 +368,22 @@ def test_create_session_bootstraps_the_selected_eauc_gateway(monkeypatch):
     ]
     assert executive.headers["Referer"].endswith("gateway=setad")
     assert amval.headers["Referer"].endswith("gateway=amvalTamliki")
-    assert executive.trust_env is False and amval.trust_env is False
+    assert executive.trust_env is True and amval.trust_env is True
 
 
-def test_auction_collector_ignores_environment_proxy_settings():
+def test_auction_collector_respects_environment_proxy_settings(monkeypatch):
     from setad_scope.collectors import fetch_auction_categories as module
 
-    session = module.create_session("clearance")
-
-    assert session.trust_env is False
-    assert session.proxies == {}
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:8080")
+    monkeypatch.setenv("NO_PROXY", "")
+    monkeypatch.delenv("https_proxy", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    with module.create_session("clearance") as session:
+        assert session.trust_env is True
+        settings = session.merge_environment_settings(
+            "https://gw.setadiran.ir/", {}, None, None, None,
+        )
+        assert settings["proxies"]["https"] == "http://127.0.0.1:8080"
 
 
 def test_collect_preserves_complete_snapshot_and_reports_progress(tmp_path, monkeypatch):

@@ -35,7 +35,7 @@ def test_page_params_match_captured_setad_request_shape():
     }
 
 
-def test_tender_collector_ignores_environment_proxy_settings(monkeypatch):
+def test_tender_collector_preserves_configured_proxy_settings(monkeypatch):
     from setad_scope.collectors import fetch_tenders as collector
 
     class FakeResponse:
@@ -63,8 +63,8 @@ def test_tender_collector_ignores_environment_proxy_settings(monkeypatch):
     created, token, landing_url = collector.create_session()
 
     assert created is session
-    assert created.trust_env is False
-    assert created.proxies == {}
+    assert created.trust_env is True
+    assert created.proxies == {"https": "http://127.0.0.1:8080"}
     assert token == "fresh-token"
     assert landing_url == FakeResponse.url
 

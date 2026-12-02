@@ -63,7 +63,15 @@ def excel_download(
 ):
     def tracked_rows():
         # Count and export the same rows even if a collection updates the archive.
-        db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        if db.get_bind().dialect.name == "sqlite":
+            # sqlite3's legacy transaction mode does not BEGIN on SELECT.
+            # Explicitly start a read transaction so counting and writing share
+            # one snapshot, even when a collector commits in the meantime.
+            connection = db.connection()
+            if not connection.connection.driver_connection.in_transaction:
+                connection.exec_driver_sql("BEGIN")
+        else:
+            db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
         total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
         progress.snapshot = ProgressSnapshot("writing", total=total)
         processed = 0
