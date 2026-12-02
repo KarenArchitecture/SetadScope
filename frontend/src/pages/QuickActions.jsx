@@ -1,10 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, MapPin, Minus, RefreshCw, Tags, X } from "lucide-react";
+import { CalendarDays, MapPin, Minus, RefreshCw, Settings, Tags, X } from "lucide-react";
 import { listingQueryParams, quickRequest } from "../services/api";
 import ExcelExportButton from "../components/ExcelExportButton";
 import "./QuickActions.css";
 
-const auctionCategories = ["movable", "immovable", "rental", "clearance", "minor"];
+const categories = {
+  movable: "منقول", immovable: "غیرمنقول", rental: "اجاره", clearance: "حراج", minor: "جزئی",
+};
+const groups = { executive_agencies: "دستگاه‌های اجرایی", amval_tamliki: "اموال تملیکی" };
+const auctionCategories = Object.keys(categories);
+const defaultScope = { categories: auctionCategories, groups: Object.keys(groups) };
+
+function reportScope(selection) {
+  return {
+    categories: selection.categories,
+    collection_group: selection.groups.length === 1 ? selection.groups[0] : "all",
+  };
+}
 const actions = {
   auctions: {
     title: "مزایده‌های ۲۴ ساعت اخیر", icon: CalendarDays, source: "auctions",
@@ -15,6 +27,16 @@ const actions = {
     title: "مناقصه‌های ۲۴ ساعت اخیر", icon: CalendarDays, source: "tenders",
     text: "مناقصه‌های مهلت‌دار، از جدیدترین آگهی",
     recent: true,
+  },
+  auctions_weekly: {
+    title: "مزایده‌های هفته اخیر", icon: CalendarDays, source: "auctions",
+    text: "مزایده‌های مهلت‌دار، از جدیدترین آگهی",
+    filters: { category: "all", categories: auctionCategories }, recent: true, hours: 168,
+  },
+  tenders_weekly: {
+    title: "مناقصه‌های هفته اخیر", icon: CalendarDays, source: "tenders",
+    text: "مناقصه‌های مهلت‌دار، از جدیدترین آگهی",
+    recent: true, hours: 168,
   },
   tenders: {
     title: "مناقصه‌های گلستان", icon: MapPin, source: "tenders",
@@ -34,11 +56,11 @@ const actions = {
   },
 };
 
-function exportHref(action, state) {
+function exportHref(action, state, scope) {
   const windowParams = action.recent
     ? (state?.publication_from && state?.publication_to
       ? { announcement_from: state.publication_from, announcement_to: state.publication_to }
-      : { recent_hours: 24 })
+      : { recent_hours: action.hours ?? 24 })
     : {};
   const params = listingQueryParams({
     status: "active",
@@ -48,6 +70,7 @@ function exportHref(action, state) {
     sort_dir: action.recent ? "desc" : "asc",
     ...action.filters,
     ...windowParams,
+    ...scope,
   });
   return "/api/" + action.source + "/export.xlsx?" + params.toString();
 }
@@ -57,6 +80,21 @@ const fa = value => Number(value || 0).toLocaleString("fa-IR");
 
 export default function QuickActions({ visible }) {
   const modal = useRef(null);
+  const settings = useRef(null);
+  const [scopes, setScopes] = useState({});
+  const [editing, setEditing] = useState(null);
+  function openSettings(kind) {
+    setEditing({ kind, ...(scopes[kind] ?? defaultScope) });
+    settings.current.showModal();
+  }
+  function toggleOption(field, value) {
+    setEditing(current => ({
+      ...current,
+      [field]: current[field].includes(value)
+        ? current[field].filter(option => option !== value)
+        : [...current[field], value],
+    }));
+  }
   const [job, setJob] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
   });
@@ -103,11 +141,12 @@ export default function QuickActions({ visible }) {
     restore();
     if (job || starting.current) return;
     starting.current = true;
-    setJob({ kind });
+    const scope = actions[kind].source === "auctions" ? reportScope(scopes[kind] ?? defaultScope) : undefined;
+    setJob({ kind, scope });
     setState(null); setError(""); setExportDone(false); setStopping(false);
     try {
-      const next = await quickRequest(kind, "run");
-      const current = { kind, id: next.started_at };
+      const next = await quickRequest(kind, "run", undefined, scope);
+      const current = { kind, id: next.started_at, scope };
       sessionStorage.setItem(key, JSON.stringify(current));
       setState(next); setJob(current);
     } catch (e) {
@@ -143,6 +182,9 @@ export default function QuickActions({ visible }) {
     {visible && <section className="dashboard-content"><h1>دسترسی سریع</h1>
       <div className="quick-grid">{Object.entries(actions).map(([kind, item]) =>
         <article key={kind} className="quick-card">
+          {item.source === "auctions" && <button type="button" className="quick-settings"
+            title="تنظیم محدودهٔ گزارش" aria-label={"تنظیم محدودهٔ " + item.title}
+            onClick={() => openSettings(kind)}><Settings size={18} /></button>}
           <item.icon size={40} aria-hidden="true" />
           <strong>{item.title}</strong>
           <span>{item.text}</span>
@@ -152,11 +194,38 @@ export default function QuickActions({ visible }) {
               <RefreshCw size={15} aria-hidden="true" />
               اسکن + اکسل
             </button>
-            {!item.recent && <ExcelExportButton href={exportHref(item)}
+            {!item.recent && <ExcelExportButton href={exportHref(item, null, item.source === "auctions" ? reportScope(scopes[kind] ?? defaultScope) : undefined)}
               label="فقط اکسل" filename={item.title + ".xlsx"} />}
           </div>
         </article>)}</div></section>}
     {mini && action && <button className="quick-mini" onClick={restore}>{action.title} · {fa(state?.overall_progress_percent)}٪</button>}
+    <dialog ref={settings} aria-labelledby="quick-settings-title" onClose={() => setEditing(null)}>
+      {editing && <form onSubmit={event => {
+        event.preventDefault();
+        const { kind, categories, groups } = editing;
+        if (!categories.length || !groups.length) return;
+        setScopes(current => ({ ...current, [kind]: { categories, groups } }));
+        settings.current.close();
+      }}>
+        <h2 id="quick-settings-title">{actions[editing.kind].title}</h2>
+        <div className="quick-settings-columns" dir="rtl">
+          {[["groups", "مجموعه", groups], ["categories", "نوع مزایده", categories]].map(([field, label, options]) =>
+            <fieldset key={field}>
+              <legend>{label}</legend>
+              {Object.entries(options).map(([value, name]) =>
+                <label key={value}><input type="checkbox" checked={editing[field].includes(value)}
+                  onChange={() => toggleOption(field, value)} /> {name}</label>)}
+            </fieldset>)}
+        </div>
+        {(!editing.categories.length || !editing.groups.length) &&
+          <p role="status">حداقل یک نوع مزایده و یک مجموعه انتخاب کنید.</p>}
+        <div className="quick-confirm-actions">
+          <button type="button" className="button" onClick={() => settings.current.close()}>انصراف</button>
+          <button type="submit" className="button button--primary"
+            disabled={!editing.categories.length || !editing.groups.length}>اعمال</button>
+        </div>
+      </form>}
+    </dialog>
     <dialog ref={modal} aria-labelledby="quick-title" onCancel={e => { e.preventDefault(); close(); }}>
       <button className="quick-close" disabled={starting.current || stopping} onClick={close}
         aria-label={terminal ? "بستن" : "توقف جمع‌آوری"}
@@ -169,7 +238,7 @@ export default function QuickActions({ visible }) {
       {partial && <p>بعضی منابع ناموفق بودند. فایل موجود ممکن است ناقص باشد.</p>}
       {!stopping && (exportReady || partial) && action &&
         <ExcelExportButton autoStart={exportReady && !exportDone} onComplete={() => { setExportDone(true); sessionStorage.removeItem(key); }}
-          href={exportHref(action, state)}
+          href={exportHref(action, state, job.scope)}
           filename={action.title + ".xlsx"} />}
     </dialog>
     </div>;

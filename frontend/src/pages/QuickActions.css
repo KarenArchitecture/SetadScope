@@ -49,3 +49,23 @@
 @media (prefers-reduced-motion: reduce) {
   .quick-card { transition:none }
 }
+
+.quick-card { position: relative; }
+.quick-settings {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.quick-settings:hover, .quick-settings:focus-visible { border-color: var(--accent); }
+.quick-settings-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-block: 16px; }
+.quick-settings-columns fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 8px; }
+.quick-settings-columns label { display: block; padding-block: 4px; cursor: pointer; }
+.quick-settings-columns input { accent-color: var(--accent); }

@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import case, String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -1240,25 +1240,40 @@ def reserve_collection_batch(batch_key: str, initial: dict, *, include_tenders: 
         return dict(initial)
 
 
-QuickKind = Literal["auctions", "tenders_recent", "tenders", "auctions_golestan", "keywords"]
+QuickKind = Literal[
+    "auctions", "tenders_recent", "auctions_weekly", "tenders_weekly",
+    "tenders", "auctions_golestan", "keywords",
+]
+
+
+class QuickScope(BaseModel):
+    categories: list[AuctionCategory] = Field(min_length=1, max_length=5)
+    collection_group: AuctionBatchGroup = "all"
 
 
 @app.post("/api/quick/{kind}/run", status_code=202)
-def start_quick(kind: QuickKind, background_tasks: BackgroundTasks):
+def start_quick(kind: QuickKind, background_tasks: BackgroundTasks, scope: QuickScope | None = None):
     section = {
         "tenders_recent": "tenders",
+        "auctions_weekly": "auctions",
+        "tenders_weekly": "tenders",
         "auctions_golestan": "auctions",
         "keywords": "global",
     }.get(kind, kind)
-    sources = section_sources(section)
+    if scope is not None and section != "auctions":
+        raise HTTPException(422, "محدودهٔ مزایده فقط برای گزارش‌های مزایده قابل انتخاب است.")
+    sources = auction_batch_sources(scope.collection_group, scope.categories) if scope else section_sources(section)
+    if not sources:
+        raise HTTPException(422, "برای محدودهٔ انتخابی منبعی وجود ندارد.")
     key = f"quick:{kind}"
     initial = initial_global_collection_state(total_sources=len(sources))
     initial["strategy"] = "full"
-    if kind in {"auctions", "tenders_recent"}:
+    if kind in {"auctions", "tenders_recent", "auctions_weekly", "tenders_weekly"}:
+        weekly = kind.endswith("_weekly")
         now = datetime.now(timezone.utc)
         initial.update(
-            strategy="recent",
-            publication_from=(now - timedelta(hours=24)).isoformat(),
+            strategy="weekly" if weekly else "recent",
+            publication_from=(now - timedelta(hours=168 if weekly else 24)).isoformat(),
             publication_to=now.isoformat(),
         )
     state = reserve_collection_batch(key, initial, include_tenders=section in {"tenders", "global"})
