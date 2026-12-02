@@ -56,7 +56,7 @@ const GROUP_LABELS = {
 const dismissedRuns = new Map();
 const ACTIVE_STATES = new Set(["collecting", "importing", "running"]);
 function displayState(value) {
-  return value === "PUBLISHED" ? "منتشر شده" : value || "نامشخص";
+  return value === "PUBLISHED" ? "منتشر شده" : "نامعلوم";
 }
 
 function formatNumber(value) {

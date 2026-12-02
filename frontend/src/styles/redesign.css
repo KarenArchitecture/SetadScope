@@ -787,10 +787,8 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
 }
 .collection-action-card {
   display: grid;
-  grid-template-rows: 40px 18px;
   gap: 7px;
   width: 238px;
-  min-height: 88px;
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 13px;
@@ -805,7 +803,8 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
   white-space: nowrap;
 }
 .collection-action-card__last-updated {
-  display: block;
+  /* Keep the timestamp ready to display again when needed. */
+  display: none;
   width: 100%;
   min-width: 0;
   overflow: hidden;

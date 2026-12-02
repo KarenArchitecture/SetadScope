@@ -47,7 +47,7 @@ function remainingTime(value) {
 }
 
 function displayState(value) {
-  return value === "PUBLISHED" ? "منتشر شده" : (value || "نامشخص");
+  return value === "PUBLISHED" ? "منتشر شده" : "نامعلوم";
 }
 
 function TypeBadge({ kind, label }) {
