@@ -6,16 +6,19 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
-    DateTime,
     Index,
     JSON,
     Numeric,
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
+
+from app.db.types import UTCDateTime, json_document_type, primary_key_type
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -26,14 +29,14 @@ class Base(DeclarativeBase):
 class Auction(Base):
     __tablename__ = "auctions"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(primary_key_type(), primary_key=True, autoincrement=True)
     collection_group: Mapped[str] = mapped_column(
         String(32), nullable=False, default="executive_agencies", server_default="executive_agencies"
     )
     source: Mapped[str] = mapped_column(String(40), default="setad_main_estate", nullable=False)
     source_party_id: Mapped[str] = mapped_column(String(120), nullable=False)
     category: Mapped[str] = mapped_column(String(24), nullable=False, default="movable", server_default="movable")
-    has_keyword_match: Mapped[bool] = mapped_column(nullable=False, default=False, server_default="false")
+    has_keyword_match: Mapped[bool] = mapped_column(nullable=False, default=False, server_default=false())
     item_title: Mapped[str | None] = mapped_column(Text)
     item_reference_no: Mapped[str | None] = mapped_column(String(120))
     asset_type: Mapped[str | None] = mapped_column(String(180))
@@ -49,29 +52,29 @@ class Auction(Base):
     province: Mapped[str | None] = mapped_column(String(200))
     city: Mapped[str | None] = mapped_column(String(200))
     state: Mapped[str | None] = mapped_column(String(100))
-    proposal_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    proposal_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    document_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    site_show_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    site_show_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    publish_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    publish_finish_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    winner_announce_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    opening_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    last_modify_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    source_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    trust_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    proposal_start: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    proposal_deadline: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    document_deadline: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    site_show_start_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    site_show_end_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    publish_start_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    publish_finish_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    winner_announce_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    opened_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    opening_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    last_modify_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    source_created_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    trust_opened_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     base_total_price: Mapped[Decimal | None] = mapped_column(Numeric(24, 2))
     trust_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 2))
     total_volume_m3: Mapped[Decimal | None] = mapped_column(Numeric(20, 3))
     money_unit: Mapped[str | None] = mapped_column(String(30))
     source_url: Mapped[str | None] = mapped_column(Text)
     matched_keywords: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    raw_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    raw_payload: Mapped[dict[str, Any]] = mapped_column(json_document_type(), nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime(), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+        UTCDateTime(), server_default=func.now(), onupdate=func.now()
     )
 
     __table_args__ = (
@@ -94,11 +97,11 @@ class Auction(Base):
 class Tender(Base):
     __tablename__ = "tenders"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(primary_key_type(), primary_key=True, autoincrement=True)
     source: Mapped[str] = mapped_column(String(40), default="setad_tender", nullable=False)
     source_tender_id: Mapped[str] = mapped_column(String(120), nullable=False)
-    has_keyword_match: Mapped[bool] = mapped_column(nullable=False, default=False, server_default="false")
-    matched_keywords: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default="'[]'::jsonb")
+    has_keyword_match: Mapped[bool] = mapped_column(nullable=False, default=False, server_default=false())
+    matched_keywords: Mapped[list[str]] = mapped_column(json_document_type(), nullable=False, default=list, server_default=text("'[]'"))
     tender_number: Mapped[str | None] = mapped_column(String(120))
     title: Mapped[str | None] = mapped_column(Text)
     tender_type: Mapped[str | None] = mapped_column(String(120))
@@ -112,14 +115,14 @@ class Tender(Base):
     documents_deadline_date: Mapped[str | None] = mapped_column(String(40))
     proposal_deadline_date: Mapped[str | None] = mapped_column(String(40))
     opening_date: Mapped[str | None] = mapped_column(String(40))
-    public_notification_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    documents_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    proposal_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    opening_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    raw_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    public_notification_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    documents_deadline_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    proposal_deadline_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    opening_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    raw_payload: Mapped[dict[str, Any]] = mapped_column(json_document_type(), nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime(), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+        UTCDateTime(), server_default=func.now(), onupdate=func.now()
     )
 
     __table_args__ = (
@@ -138,9 +141,9 @@ class Tender(Base):
 class IngestionRun(Base):
     __tablename__ = "ingestion_runs"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    id: Mapped[int] = mapped_column(primary_key_type(), primary_key=True, autoincrement=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime(), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="running")
     fetched: Mapped[int] = mapped_column(BigInteger, default=0)
     matched: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -167,19 +170,19 @@ class AppSetting(Base):
     __tablename__ = "app_settings"
 
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
-    value: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    value: Mapped[dict[str, Any]] = mapped_column(json_document_type(), nullable=False)
 
 
 class CollectionOperation(Base):
     __tablename__ = "collection_operations"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    id: Mapped[int] = mapped_column(primary_key_type(), primary_key=True)
     scope: Mapped[str] = mapped_column(String(160), nullable=False)
     strategy: Mapped[str] = mapped_column(String(24), nullable=False)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     status: Mapped[str] = mapped_column(String(32), nullable=False)
-    result: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    result: Mapped[dict[str, Any]] = mapped_column(json_document_type(), nullable=False)
 
     __table_args__ = (
         Index("ix_collection_operations_scope_status_finished", "scope", "status", "finished_at"),

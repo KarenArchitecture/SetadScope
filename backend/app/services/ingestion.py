@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from sqlalchemy.dialects.postgresql import insert
+from app.db.upsert import insert_for_session
 from sqlalchemy.orm import Session
 
 from app.db.models import Auction, IngestionRun
@@ -123,9 +123,9 @@ def import_pages(
                 if item is None:
                     continue
                 totals["matched"] += 1
-                statement = insert(Auction).values(**item)
+                statement = insert_for_session(db, Auction).values(**item)
                 statement = statement.on_conflict_do_update(
-                    constraint="uq_auctions_source_party",
+                    index_elements=[Auction.collection_group, Auction.source, Auction.source_party_id],
                     set_={**item, "updated_at": datetime.now(timezone.utc)},
                 )
                 db.execute(statement)

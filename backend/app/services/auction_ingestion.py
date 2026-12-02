@@ -5,11 +5,12 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import cast, or_
-from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy import String, cast, or_
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app.db.models import Auction, IngestionRun
+from app.db.upsert import insert_for_session
 from app.services.date_normalization import parse_setad_datetime
 from app.services.ingestion import to_decimal
 from app.services.keyword_matching import matched_keywords
@@ -276,7 +277,7 @@ def import_auction_pages(
                     known_auction_ids.add(identity)
                 if item["has_keyword_match"]:
                     totals["matched"] += 1
-                stmt = insert(Auction).values(**item)
+                stmt = insert_for_session(db, Auction).values(**item)
                 identity_fields = {"collection_group", "source", "source_party_id"}
                 update_values = {
                     key: getattr(stmt.excluded, key)
@@ -285,8 +286,14 @@ def import_auction_pages(
                 }
                 changed_conditions = [
                     (
-                        cast(Auction.matched_keywords, JSONB).is_distinct_from(
-                            cast(stmt.excluded.matched_keywords, JSONB)
+                        (
+                            cast(Auction.matched_keywords, JSONB).is_distinct_from(
+                                cast(stmt.excluded.matched_keywords, JSONB)
+                            )
+                            if db.get_bind().dialect.name == "postgresql"
+                            else cast(Auction.matched_keywords, String).is_distinct_from(
+                                cast(stmt.excluded.matched_keywords, String)
+                            )
                         )
                         if key == "matched_keywords"
                         else getattr(Auction, key).is_distinct_from(getattr(stmt.excluded, key))
@@ -295,7 +302,7 @@ def import_auction_pages(
                     if key not in identity_fields
                 ]
                 stmt = stmt.on_conflict_do_update(
-                    constraint="uq_auctions_group_source_party",
+                    index_elements=[Auction.collection_group, Auction.source, Auction.source_party_id],
                     set_={**update_values, "updated_at": datetime.now(timezone.utc)},
                     where=or_(*changed_conditions),
                 ).returning(Auction.id)

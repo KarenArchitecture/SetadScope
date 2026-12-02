@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import or_
-from sqlalchemy.dialects.postgresql import insert
+from app.db.upsert import insert_for_session
 from sqlalchemy.orm import Session
 
 from app.db.models import IngestionRun, Tender
@@ -129,7 +129,7 @@ def import_tender_pages(db: Session, paths: list[Path], progress_callback=None, 
                 if item["has_keyword_match"]:
                     totals["matched"] += 1
 
-                statement = insert(Tender).values(**item)
+                statement = insert_for_session(db, Tender).values(**item)
                 identity_fields = {"source", "source_tender_id"}
                 update_values = {
                     key: getattr(statement.excluded, key)
@@ -142,7 +142,7 @@ def import_tender_pages(db: Session, paths: list[Path], progress_callback=None, 
                     if key not in identity_fields
                 ]
                 statement = statement.on_conflict_do_update(
-                    constraint="uq_tenders_source_tender",
+                    index_elements=[Tender.source, Tender.source_tender_id],
                     set_={**update_values, "updated_at": datetime.now(timezone.utc)},
                     where=or_(*changed_conditions),
                 ).returning(Tender.id)

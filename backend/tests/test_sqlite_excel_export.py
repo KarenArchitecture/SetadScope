@@ -1,0 +1,120 @@
+"""Regression coverage for the actual tracked Excel download routes in SQLite."""
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from io import BytesIO
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.models import Auction, Base, Tender
+from app.db.session import create_database_engine, get_db
+from app.excel_api import ExportProgress, excel_download
+from app.main import app
+
+
+@pytest.fixture
+def sqlite_engine(tmp_path):
+    engine = create_database_engine(f"sqlite:///{(tmp_path / 'export.db').as_posix()}")
+    Base.metadata.create_all(engine)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture
+def client_with_data(sqlite_engine, monkeypatch):
+    now = datetime.now(timezone.utc)
+    with Session(sqlite_engine) as db:
+        db.add_all([
+            Auction(source_party_id="export-auction", title="فروش چوب", category="movable",
+                    province="گلستان", state="PUBLISHED", has_keyword_match=True,
+                    site_show_start_at=now, proposal_deadline=now + timedelta(days=2),
+                    base_total_price=Decimal("1250000"), raw_payload={}),
+            Auction(source_party_id="export-clearance", title="حراج چوب", category="clearance",
+                    source="setad_clearance_executive_agencies", province="گلستان",
+                    state="PUBLISHED", has_keyword_match=True,
+                    site_show_start_at=now, proposal_deadline=now + timedelta(days=2),
+                    raw_payload={}),
+            Tender(source_tender_id="export-tender", title="خرید چوب", province="گلستان",
+                   state="PUBLISHED", has_keyword_match=True, public_notification_at=now,
+                   proposal_deadline_at=now + timedelta(days=2), raw_payload={}),
+        ])
+        db.commit()
+
+    def override_db():
+        with Session(sqlite_engine) as db:
+            yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_db)
+    # Do not initialize a separate, configured database through the lifespan.
+    with TestClient(app, raise_server_exceptions=True) as client:
+        yield client
+
+
+@pytest.mark.parametrize("route,params,identity_column,expected", [
+    ("auctions", {"category": "all", "categories": ["movable"], "recent_hours": 24},
+     0, {"export-auction"}),
+    ("auctions", {"category": "clearance"}, 0, {"export-clearance"}),
+    ("tenders", {"province": "گلستان"}, 0, {"export-tender"}),
+    ("tenders", {"recent_hours": 24}, 0, {"export-tender"}),
+    ("search", {"matched_only": True}, 5, {"export-auction", "export-clearance", "export-tender"}),
+    ("tenders", {"province": "no-matches"}, 0, set()),
+])
+@pytest.mark.parametrize("tracked", [True, False])
+def test_excel_download_routes(client_with_data, route, params, identity_column, expected, tracked):
+    params = dict(params)
+    export_id = uuid4().hex
+    if tracked:
+        params["export_id"] = export_id
+    response = client_with_data.get(f"/api/{route}/export.xlsx", params=params)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert "attachment" in response.headers["content-disposition"]
+    workbook = load_workbook(BytesIO(response.content))
+    try:
+        sheet = workbook.active
+        rows = list(sheet.values)
+        assert {row[identity_column] for row in rows[1:]} == expected
+        assert sheet.sheet_view.rightToLeft
+        assert sheet.freeze_panes == "C2"
+    finally:
+        workbook.close()
+    if tracked:
+        assert client_with_data.get(f"/api/excel/progress/{export_id}").json() is None
+
+
+def test_tracked_excel_uses_consistent_read_snapshot(sqlite_engine):
+    with Session(sqlite_engine) as writer:
+        writer.add(Auction(source_party_id="before", raw_payload={}))
+        writer.commit()
+
+    with Session(sqlite_engine) as reader:
+        query = select(Auction).order_by(Auction.id)
+        progress = ExportProgress()
+
+        def rows():
+            # Simulate a collector committing between the count and row reads.
+            with Session(sqlite_engine) as writer:
+                writer.add(Auction(source_party_id="after", raw_payload={}))
+                writer.commit()
+            for record in reader.scalars(query):
+                yield [record.source_party_id]
+
+        response = excel_download(
+            reader, query, progress, "snapshot.xlsx", "Snapshot", "SnapshotTable",
+            ["ID"], rows, widths=[22],
+        )
+        workbook = load_workbook(BytesIO(response.body))
+        try:
+            assert list(workbook.active.values) == [("ID",), ("before",)]
+        finally:
+            workbook.close()
+        assert progress.snapshot.phase == "finalizing"
+        assert progress.snapshot.processed == progress.snapshot.total == 1
