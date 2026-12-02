@@ -4,7 +4,7 @@ import { listingQueryParams, quickRequest } from "../services/api";
 import ExcelExportButton from "../components/ExcelExportButton";
 import "./QuickActions.css";
 
-const auctionCategories = ["movable", "immovable", "rental", "minor"];
+const auctionCategories = ["movable", "immovable", "rental", "clearance", "minor"];
 const actions = {
   auctions: {
     title: "مزایده‌های ۲۴ ساعت اخیر", icon: CalendarDays, source: "auctions",

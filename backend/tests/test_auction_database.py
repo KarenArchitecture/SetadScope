@@ -472,7 +472,7 @@ def test_global_search_combines_auctions_and_tenders_with_server_side_filters(tm
             assert response.status_code == 200, response.text
             body = response.json()
             assert body["total"] == 2
-            assert body["summary"] == {"all": 2, "auctions": 1, "clearance": 0, "tenders": 1}
+            assert body["summary"] == {"all": 2, "auctions": 1, "tenders": 1}
             assert {item["record_type"] for item in body["items"]} == {"auction", "tender"}
             assert len({item["row_key"] for item in body["items"]}) == 2
             assert all(item["source_label"] for item in body["items"])

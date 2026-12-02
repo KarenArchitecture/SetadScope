@@ -176,7 +176,7 @@ assert.match(dashboard, /resume_page/);
 assert.match(dashboard, /تلاش مجدد از صفحه/);
 
 // Section updates remain stable when table source filters change.
-assert.match(dashboard, /const collectionScopeKey = isClearance \? "clearance" : kind/);
+assert.match(dashboard, /const collectionScopeKey = kind/);
 assert.match(dashboard, /collectionOperation\(collectionScopeKey, "run", options\)/);
 assert.match(dashboard, /collectionOperation\(entry\.target, "status"\)/);
 assert.match(dashboard, /version !== entry\.version/);

@@ -5,6 +5,7 @@ import "./CollectionRunButton.css";
 
 const strategies = [
   ["recent", "۲۴ ساعت اخیر"],
+  ["weekly", "هفتهٔ اخیر"],
   ["incremental", "فقط آگهی‌های جدید"],
   ["full", "اسکن کامل"],
   ["custom", "بازه دلخواه"],

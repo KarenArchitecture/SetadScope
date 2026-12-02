@@ -363,7 +363,7 @@ def run_collection_job(
         date_filter = None
         known_auction_ids = None
         known_tender_ids = None
-        if strategy in {"incremental", "recent", "custom"}:
+        if strategy in {"incremental", "recent", "weekly", "custom"}:
             lower = datetime.fromisoformat(operation["publication_from"]) if operation.get("publication_from") else None
             upper = datetime.fromisoformat(operation["publication_to"]) if operation.get("publication_to") else None
             known_ids = None
@@ -471,7 +471,7 @@ def run_collection_job(
         output = "\n".join(output_lines)[-5000:]
         incomplete = return_code != 0
         reason = failure_message or f"{state_key} collector exited with code {return_code}"
-        if incomplete and (strategy in {"incremental", "recent", "custom"} or not (
+        if incomplete and (strategy in {"incremental", "recent", "weekly", "custom"} or not (
             kind == "auctions" and category == "clearance" and partial_manifest
         )):
             raise RuntimeError(failure_message or output or reason)
@@ -1104,7 +1104,7 @@ def section_sources(section: str) -> tuple[dict, ...]:
         return tuple(source for source in GLOBAL_COLLECTION_SOURCES if source["kind"] == "tenders")
     if section == "clearance":
         return auction_batch_sources("all", ["clearance"])
-    return tuple(source for source in auction_batch_sources("all") if source["category"] != "clearance")
+    return auction_batch_sources("all")
 
 
 def operation_status(db: Session, key: str, source_count: int) -> dict:
@@ -1127,7 +1127,7 @@ def get_global_collection_status(db: Session = Depends(get_db)):
 
 
 class CollectionOptions(BaseModel):
-    strategy: Literal["incremental", "recent", "full", "custom"] = "incremental"
+    strategy: Literal["incremental", "recent", "weekly", "full", "custom"] = "incremental"
     date_from: str | None = None
     date_to: str | None = None
     confirmed: bool = False
@@ -1137,9 +1137,9 @@ def start_operation(background_tasks: BackgroundTasks, scope: str, options: Coll
     options = options or CollectionOptions()
     strategy = "full" if scope == "full" else options.strategy
     lower = upper = None
-    if strategy == "recent":
+    if strategy in {"recent", "weekly"}:
         upper = datetime.now(timezone.utc)
-        lower = upper - timedelta(hours=24)
+        lower = upper - timedelta(days=7) if strategy == "weekly" else upper - timedelta(hours=24)
     elif strategy == "custom":
         lower = parse_filter_bound(options.date_from)
         upper = parse_filter_bound(options.date_to, end_of_day=True)
