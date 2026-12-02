@@ -234,3 +234,22 @@ def test_sqlite_url_uses_portable_data_directory(tmp_path, monkeypatch):
     assert resolved.get_backend_name() == "sqlite"
     assert resolved.database == (tmp_path / "setadscope.db").as_posix()
     assert (tmp_path / "setadscope.db").parent.is_dir()
+
+
+def test_legacy_judicial_haraj_is_archived_without_removing_valid_or_unknown_rows(sqlite_session):
+    from app.db.session import quarantine_sqlite_judicial_haraj
+
+    for identity, payload in (("judicial", {"tagCode": 341}), ("haraj", {"tagCode": "343"}), ("unknown", {})):
+        sqlite_session.add(Auction(
+            source="setad_clearance_executive_agencies", source_party_id=identity,
+            collection_group="executive_agencies", category="clearance", raw_payload=payload,
+            source_url="legacy",
+        ))
+    sqlite_session.commit()
+    engine = sqlite_session.get_bind()
+    quarantine_sqlite_judicial_haraj(engine)
+    quarantine_sqlite_judicial_haraj(engine)
+    sqlite_session.expire_all()
+    assert set(sqlite_session.scalars(select(Auction.source_party_id))) == {"haraj", "unknown"}
+    assert sqlite_session.execute(text("SELECT source_party_id FROM legacy_judicial_haraj")).scalars().all() == ["judicial"]
+    assert "tagCode=343" in sqlite_session.scalar(select(Auction.source_url).where(Auction.source_party_id == "haraj"))

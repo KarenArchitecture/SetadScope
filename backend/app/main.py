@@ -567,7 +567,11 @@ def run_collection_job(
                     if fetch_state.get("resumable")
                     else f"{records_stored} رکورد ذخیره شد؛ دریافت کامل نشد. علت: {reason}"
                 )
-                if incomplete else "جمع‌آوری و ذخیره‌سازی با موفقیت انجام شد."
+                if incomplete else (
+                    f"جمع‌آوری انجام شد؛ تاریخ انتشار {totals['unknown_publication']} آگهی مشخص نبود و قابل انتساب به بازه نبود."
+                    if totals.get("unknown_publication") and strategy in {"recent", "weekly", "custom"}
+                    else "جمع‌آوری و ذخیره‌سازی با موفقیت انجام شد."
+                )
             ),
             error=f"{reason}. {records_stored} رکورد پیش از توقف ذخیره شد." if incomplete else None,
             progress_percent=fetch_state["progress_percent"] if incomplete else 100,

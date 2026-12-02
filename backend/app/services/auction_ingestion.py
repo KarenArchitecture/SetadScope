@@ -248,6 +248,7 @@ def import_auction_pages(
         "unchanged": 0,
         "skipped_missing_id": 0,
         "skipped_invalid_record": 0,
+        "unknown_publication": 0,
     }
     # Keep the legacy constructor shape for downstream source-contract checks;
     # assign the new scope explicitly before the run is persisted.
@@ -271,8 +272,12 @@ def import_auction_pages(
                 if item is None:
                     totals["skipped_missing_id" if status == "missing_id" else "skipped_invalid_record"] += 1
                     continue
-                if publication_filter is not None and not publication_filter(item["site_show_start_at"] or item["publish_start_at"]):
-                    continue
+                if publication_filter is not None:
+                    publication = item["site_show_start_at"] or item["publish_start_at"]
+                    if publication is None:
+                        totals["unknown_publication"] += 1
+                    if not publication_filter(publication):
+                        continue
                 if known_auction_ids is not None:
                     identity = (item["source"], item["source_party_id"])
                     if identity in known_auction_ids:

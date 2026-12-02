@@ -65,6 +65,27 @@ engine = create_database_engine(DATABASE_URL)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
+def quarantine_sqlite_judicial_haraj(database_engine) -> None:
+    """Archive confirmed legacy judicial rows without touching other notices."""
+    scope = (
+        "collection_group = 'executive_agencies' AND category = 'clearance' "
+        "AND source = 'setad_clearance_executive_agencies'"
+    )
+    predicate = scope + " AND CAST(json_extract(raw_payload, '$.tagCode') AS TEXT) = '341'"
+    with database_engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE IF NOT EXISTS legacy_judicial_haraj AS SELECT * FROM auctions WHERE 0"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO legacy_judicial_haraj SELECT * FROM auctions WHERE " + predicate
+        )
+        connection.exec_driver_sql("DELETE FROM auctions WHERE " + predicate)
+        connection.exec_driver_sql(
+            "UPDATE auctions SET source_url = 'https://fe.setadiran.ir/centralboard/?tagCode=343&boardCode=3' WHERE "
+            + scope + " AND CAST(json_extract(raw_payload, '$.tagCode') AS TEXT) = '343'"
+        )
+
+
 def initialize_database() -> None:
     """Bootstrap a fresh SQLite database from ORM metadata; PostgreSQL keeps Alembic."""
     if DATABASE_BACKEND != "sqlite":
@@ -73,6 +94,7 @@ def initialize_database() -> None:
     from app.db.models import Base
 
     Base.metadata.create_all(bind=engine)
+    quarantine_sqlite_judicial_haraj(engine)
 
 
 def get_db():
