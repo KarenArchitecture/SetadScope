@@ -31,7 +31,8 @@ def client_with_data(sqlite_engine, monkeypatch):
     now = datetime.now(timezone.utc)
     with Session(sqlite_engine) as db:
         db.add_all([
-            Auction(source_party_id="export-auction", auction_no="3105091263000008", title="فروش چوب", category="movable",
+            Auction(source_party_id="export-auction", auction_no="3105091263000008", auction_id="545030",
+                    source="setad_main_estate", title="فروش چوب", category="movable",
                     province="گلستان", state="PUBLISHED", has_keyword_match=True,
                     site_show_start_at=now, proposal_deadline=now + timedelta(days=2),
                     base_total_price=Decimal("1250000"), raw_payload={}),
@@ -174,3 +175,41 @@ def test_manual_cleanup_requires_confirmation_and_clears_all_database_data(clien
         for name in ("legacy_judicial_haraj", "auction_quarantine"):
             assert db.scalar(text(f"SELECT count(*) FROM {name}")) == 0
     assert client_with_data.get("/api/settings/keywords").json()["keywords"] != ["آزمایشی"]
+
+
+def test_global_search_source_view_identity_and_failure_page(client_with_data, monkeypatch):
+    from app import main
+    from app.services.setad_source_view import SetadSourceError
+
+    response = client_with_data.get("/api/search")
+    assert response.status_code == 200, response.text
+    rows = {row["record_type"] + ":" + row["record_number"]: row for row in response.json()["items"]}
+    auction = rows["auction:3105091263000008"]
+    assert auction["auction_id"] == "545030"
+    assert auction["source"] == "setad_main_estate"
+    assert all(row["auction_id"] is None for row in rows.values() if row["record_type"] == "tender")
+    direct = client_with_data.get("/api/auctions", params={"category": "movable"})
+    assert direct.status_code == 200
+    assert any(item["source"] == "setad_main_estate" and item["auction_id"] == "545030" for item in direct.json()["items"])
+
+    calls = []
+    def fake_notice_view(auction_id):
+        calls.append(auction_id)
+        return "<html>notice detail</html>"
+
+    path = f"/api/auctions/{auction['id']}/source-view"
+    monkeypatch.setattr(main, "fetch_notice_view", fake_notice_view)
+    detail = client_with_data.get(path)
+    assert detail.status_code == 200
+    assert "notice detail" in detail.text
+    assert calls == ["545030"]
+
+    def fail(_):
+        raise SetadSourceError("پاسخ ستاد نامعتبر بود")
+
+    monkeypatch.setattr(main, "fetch_notice_view", fail)
+    detail = client_with_data.get(path)
+    assert detail.status_code == 502
+    assert detail.headers["content-type"].startswith("text/html")
+    assert "3105091263000008" in detail.text
+    assert "نه پاسخ زنده" in detail.text

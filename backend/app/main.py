@@ -38,7 +38,7 @@ from app.excel_api import ExportProgress, excel_download, router as excel_router
 from app.services.keyword_settings import SETTING_KEY, configured_keywords, validate_keywords
 from app.services.listing_filters import announced_today, date_range
 from app.services.retention import clear_database, deadline_status, future_deadline, purge_expired
-from app.services.setad_source_view import SetadSourceError, fetch_notice_view
+from app.services.setad_source_view import SetadSourceError, fetch_notice_view, render_unavailable_notice
 from app.services.tender_ingestion import RAW_DIR as TENDER_RAW_DIR, SOURCE as TENDER_SOURCE, import_tender_pages
 from app.tender_jobs import latest_tender_run_files
 from app.tender_api import router as tenders_router
@@ -858,6 +858,7 @@ def excel_safe(value):
 def auction_to_dict(a: Auction) -> dict:
     return {
         "id": a.id,
+        "source": a.source,
         "source_party_id": a.source_party_id,
         "collection_group": a.collection_group,
         "category": a.category,
@@ -1760,7 +1761,16 @@ def get_auction_source_view(auction_id: int, db: Session = Depends(get_db)):
     try:
         content = fetch_notice_view(row.auction_id)
     except SetadSourceError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        logging.getLogger(__name__).warning(
+            "Setad source-view failed: local_id=%s auction_id=%s auction_no=%s category=%s reason=%s",
+            row.id, row.auction_id, row.auction_no, row.category, exc,
+        )
+        return HTMLResponse(
+            content=render_unavailable_notice(row.title, row.auction_no, row.organization, row.description, str(exc)),
+            status_code=502,
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"},
+        )
 
     return HTMLResponse(
         content=content,

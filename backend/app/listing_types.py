@@ -32,6 +32,7 @@ def auction_rows() -> Select:
         Auction.base_total_price.label("base_total_price"),
         Auction.money_unit.label("money_unit"),
         Auction.has_keyword_match.label("has_keyword_match"),
+        Auction.auction_id.label("auction_id"),
     )
 
 
@@ -55,6 +56,7 @@ def tender_rows() -> Select:
         literal(None, type_=Numeric(24, 2)).label("base_total_price"),
         literal(None, type_=String(30)).label("money_unit"),
         Tender.has_keyword_match.label("has_keyword_match"),
+        cast(literal(None), String(120)).label("auction_id"),
     )
 
 

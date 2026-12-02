@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import logging
 import re
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
@@ -161,7 +162,14 @@ def fetch_notice_view(auction_id: str) -> str:
         raise SetadSourceError("ارتباط با سامانه ستاد برای دریافت جزئیات آگهی برقرار نشد.") from exc
 
     fragment = response.text
-    if "auctionDetailsViewAction-loadFormPart" not in fragment or "خطا در انجام عملیات مورد نظر" in fragment:
+    has_detail_marker = "auctionDetailsViewAction-loadFormPart" in fragment
+    has_error = "خطا در انجام عملیات مورد نظر" in fragment
+    if not has_detail_marker or has_error:
+        # Record only diagnostic metadata; never log cookies, session IDs or raw HTML.
+        logging.getLogger(__name__).warning(
+            "Setad detail response rejected: auction_id=%s http_status=%s detail_marker=%s error_marker=%s body_length=%s",
+            auction_id, response.status_code, has_detail_marker, has_error, len(fragment),
+        )
         raise SetadSourceError("سامانه ستاد جزئیات این آگهی را در نشست فعلی نپذیرفت.")
 
     sanitizer = _FragmentSanitizer()
@@ -182,3 +190,29 @@ def fetch_notice_view(auction_id: str) -> str:
 </head>
 <body>{''.join(sanitizer.parts)}</body>
 </html>"""
+
+
+
+def render_unavailable_notice(title, notice_number, organization, description, reason):
+    """Clearly distinguish saved data from a failed live source request."""
+    def safe(value):
+        return html.escape(str(value or "—"), quote=True)
+
+    return f"""<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>جزئیات آگهی - SetadScope</title>
+<style>
+body {{ font: 15px/1.9 Tahoma, sans-serif; margin: 0; color: #222; background: #f5f5f5; }}
+main {{ max-width: 740px; margin: 32px auto; padding: 24px; background: white; border: 1px solid #ddd; border-radius: 12px; }}
+aside {{ padding: 12px; border: 1px solid #d6b27c; border-radius: 8px; background: #fff8ec; }}
+dt {{ font-weight: bold; }} dd {{ margin: 0 0 12px; overflow-wrap: anywhere; white-space: pre-wrap; }}
+a {{ color: #164d85; }}
+</style></head>
+<body><main><h1>جزئیات آگهی در دسترس نیست</h1>
+<aside>{safe(reason)}<br>اطلاعات زیر از دیتابیس SetadScope است، نه پاسخ زنده سامانه ستاد.</aside>
+<dl><dt>عنوان</dt><dd>{safe(title)}</dd><dt>شماره آگهی</dt><dd>{safe(notice_number)}</dd>
+<dt>سازمان</dt><dd>{safe(organization)}</dd><dt>شرح ذخیره‌شده</dt><dd>{safe(description)}</dd></dl>
+<p>برای مشاهده در منبع، شماره آگهی بالا را در سامانه مزایده ستاد جست‌وجو کنید.</p>
+<a href="{EAUC_LANDING_URL}" rel="noreferrer">ورود به سامانه مزایده ستاد (صفحه عمومی)</a>
+</main></body></html>"""

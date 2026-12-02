@@ -12,8 +12,10 @@ function openSetadAuction(item) {
 }
 
 function supportsSetadAuctionDetails(item) {
-  return item.collection_group === "executive_agencies"
+  return item.record_type !== "tender"
+    && item.collection_group === "executive_agencies"
     && item.category !== "clearance"
+    && ["setad_main_estate", "setad_immovable", "setad_rental", "setad_minor"].includes(item.source)
     && Boolean(item.auction_id);
 }
 

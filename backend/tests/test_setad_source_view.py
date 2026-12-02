@@ -51,3 +51,12 @@ def test_fetch_notice_view_bootstraps_session_and_uses_page_conversation(monkeyp
     assert "alert(1)" not in page
     assert "components.min.css" in page
 
+
+
+
+def test_unavailable_notice_marks_saved_data_and_escapes_values():
+    page = setad_source_view.render_unavailable_notice("<script>alert(1)</script>", "123", "سازمان", None, "خطا")
+    assert "<script>" not in page
+    assert "&lt;script&gt;" in page
+    assert "نه پاسخ زنده" in page
+    assert "123" in page
