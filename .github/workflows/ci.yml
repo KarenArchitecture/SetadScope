@@ -75,7 +75,7 @@ jobs:
         run: docker build --pull -f frontend/Dockerfile -t setadscope-frontend:test ./frontend
 
   portable-package:
-    if: github.ref == 'refs/heads/14050909-portable'
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/14050909-portable'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
