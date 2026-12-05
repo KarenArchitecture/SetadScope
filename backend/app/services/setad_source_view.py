@@ -4,7 +4,7 @@ import html
 import logging
 import re
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 import requests
 
@@ -23,6 +23,26 @@ DETAIL_PATHS = {
 
 class SetadSourceError(RuntimeError):
     pass
+
+
+def build_centralboard_detail_url(base_trade_id: object) -> str:
+    """Build the public Central Board detail URL from its partyNumber/baseTradeId."""
+    identifier = str(base_trade_id or "").strip()
+    if not re.fullmatch(r"\d{1,40}", identifier):
+        raise SetadSourceError("شناسه معامله برای ساخت لینک مستقیم معتبر نیست.")
+
+    query = urlencode({
+        "appType": "955",
+        "tradeType": "1063",
+        "baseTradeId": identifier,
+        "comeFromApp": "board",
+        "page": "tradeDetail",
+    })
+    return (
+        "https://fe.setadiran.ir/setadproposal/public?"
+        + query
+        + "#/baseTradeDetail-0"
+    )
 
 
 class _LandingMetadata(HTMLParser):

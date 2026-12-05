@@ -88,6 +88,20 @@ def test_fetch_notice_view_rejects_non_detail_html_with_http_200(session, fragme
         setad_source_view.fetch_notice_view("539488", "rental")
 
 
+def test_centralboard_detail_url_uses_party_number_as_base_trade_id():
+    assert setad_source_view.build_centralboard_detail_url("1406239") == (
+        "https://fe.setadiran.ir/setadproposal/public?"
+        "appType=955&tradeType=1063&baseTradeId=1406239&comeFromApp=board&page=tradeDetail"
+        "#/baseTradeDetail-0"
+    )
+
+
+@pytest.mark.parametrize("invalid_id", [None, "", "1406239/other", "1406239#fragment", "abc"])
+def test_centralboard_detail_url_rejects_invalid_trade_ids(invalid_id):
+    with pytest.raises(setad_source_view.SetadSourceError):
+        setad_source_view.build_centralboard_detail_url(invalid_id)
+
+
 def test_unavailable_notice_marks_saved_data_and_escapes_values():
     page = setad_source_view.render_unavailable_notice("<script>alert(1)</script>", "123", "سازمان", None, "خطا")
     assert "<script>" not in page

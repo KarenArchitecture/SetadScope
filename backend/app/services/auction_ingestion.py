@@ -127,8 +127,9 @@ def project_auction(
         auction = record
 
     if category == "clearance":
-        # Do not re-import known judicial auctions from legacy snapshots.
-        if group == "executive_agencies" and record.get("tagCode") is not None and str(record["tagCode"]) != "343":
+        # Keep the two public Central Board feeds isolated from other tag families.
+        expected_tag_code = "343" if group == "executive_agencies" else "342"
+        if record.get("tagCode") is not None and str(record["tagCode"]) != expected_tag_code:
             return None, "invalid"
         # cartId identifies each central-board card, even if cards share a number.
         record_id = _id(record.get("cartId") or record.get("ticketId"))
@@ -219,7 +220,9 @@ def project_auction(
         last_modify = parse_setad_datetime(str(record.get("jalaliLastEditDate") or "").replace(" - ", " "))
         auction_no = _id(record.get("number"))
         auction_id = _id(record.get("tableId"))
-        state = _id(record.get("aucState"))
+        # The verified public Central Board state 1116 is displayed by Setad as
+        # "منتشر شده". Keep the original numeric code in raw_payload for audit.
+        state = "PUBLISHED" if str(record.get("aucState")) == "1116" else _id(record.get("aucState"))
         source_url = (
             "https://fe.setadiran.ir/centralboard/?tagCode=342&selectedOrganization=5315&boardCode=3"
             if group == "amval_tamliki"

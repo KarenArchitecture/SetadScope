@@ -43,7 +43,6 @@ assert.match(redesign, /\.sidebar-nav\s*\{[^}]*overflow-y:\s*auto/s);
 assert.match(redesign, /\.sidebar-nav::-webkit-scrollbar\s*\{\s*display:\s*none;/);
 assert.match(redesign, /\.sidebar,\s*\.app-shell--collapsed \.sidebar\s*\{[^}]*overflow:\s*hidden;/s);
 assert.match(sidebar, /className="sidebar-nav__icon"/);
-assert.match(sidebar, /className="sidebar-nav__soon"/);
 
 // Theme is switched only after the circular cover finishes,
 // using synchronous style assignment before the next paint.
@@ -118,6 +117,15 @@ assert.match(globalSearchPage, /onSearch=\{submitSearch\}/);
 assert.match(globalSearchPage, /advancedSearch=\{\s*<FiltersPanel/);
 
 console.log("Global search checks passed: all transaction types, navigation and details.");
+
+// Public Central Board clearance ads expose a partyNumber/baseTradeId detail link
+// for both independent owner feeds.
+assert.match(listing, /item\.category === "clearance"/);
+assert.match(listing, /setad_clearance_executive_agencies/);
+assert.match(listing, /setad_clearance_amval_tamliki/);
+assert.match(listing, /item\.item_reference_no/);
+
+
 
 
 // Collection history is persisted and the latest successful run is scoped

@@ -12,9 +12,18 @@ function openSetadAuction(item) {
 }
 
 function supportsSetadAuctionDetails(item) {
-  return item.record_type !== "tender"
-    && item.collection_group === "executive_agencies"
-    && item.category !== "clearance"
+  if (item.record_type === "tender") return false;
+
+  if (item.category === "clearance") {
+    const clearanceSourceByGroup = {
+      executive_agencies: "setad_clearance_executive_agencies",
+      amval_tamliki: "setad_clearance_amval_tamliki",
+    };
+    return item.source === clearanceSourceByGroup[item.collection_group]
+      && /^\d+$/.test(String(item.item_reference_no || ""));
+  }
+
+  return item.collection_group === "executive_agencies"
     && ["setad_main_estate", "setad_immovable", "setad_rental", "setad_minor"].includes(item.source)
     && Boolean(item.auction_id);
 }

@@ -145,6 +145,41 @@ def test_clearance_cards_price_unit_and_jalali_deadline():
     assert row["asset_type"] == "لوازم خانگی، صوتی و تصویری"
 
 
+@pytest.mark.parametrize(
+    ("group", "tag_code"),
+    [("executive_agencies", 343), ("amval_tamliki", 342)],
+)
+def test_public_clearance_cards_normalize_verified_published_state(group, tag_code):
+    raw = {
+        "number": 3105001338000008,
+        "partyNumber": "1406239",
+        "cartId": 4677068,
+        "tableId": 547767,
+        "tagCode": tag_code,
+        "aucState": 1116,
+        "title": "حراج فروش تراورس بتنی",
+        "basePrice": 2400000000,
+        "orgName": "اداره کل راه آهن تهران",
+        "provinceName": "تهران",
+        "cityName": "تهران",
+        "jalaliFromProposalDate": "1405/09/16 - 07:00",
+        "jalaliSendDeadlineDate": "1405/09/16 - 11:00",
+    }
+
+    row, _ = project_auction(raw, "clearance", collection_group=group)
+
+    assert row["state"] == "PUBLISHED"
+    assert row["item_reference_no"] == "1406239"
+    assert row["auction_id"] == "547767"
+    assert row["source_party_id"] == "4677068"
+    assert row["raw_payload"]["aucState"] == 1116
+
+    wrong_tag = {**raw, "tagCode": 341}
+    rejected, reason = project_auction(wrong_tag, "clearance", collection_group=group)
+    assert rejected is None
+    assert reason == "invalid"
+
+
 def test_endpoints_and_zero_based_pagination():
     cases = {
         "movable": "mainEstate-Load.action",

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import case, String, cast, func, or_, select
 from sqlalchemy.orm import Session
@@ -39,7 +39,12 @@ from app.excel_api import ExportProgress, excel_download, router as excel_router
 from app.services.keyword_settings import SETTING_KEY, configured_keywords, validate_keywords
 from app.services.listing_filters import announced_today, date_range
 from app.services.retention import clear_database, deadline_status, future_deadline, purge_expired
-from app.services.setad_source_view import SetadSourceError, fetch_notice_view, render_unavailable_notice
+from app.services.setad_source_view import (
+    SetadSourceError,
+    build_centralboard_detail_url,
+    fetch_notice_view,
+    render_unavailable_notice,
+)
 from app.services.tender_ingestion import RAW_DIR as TENDER_RAW_DIR, SOURCE as TENDER_SOURCE, import_tender_pages
 from app.tender_jobs import latest_tender_run_files
 from app.tender_api import router as tenders_router
@@ -1759,6 +1764,29 @@ def get_auction_source_view(auction_id: int, db: Session = Depends(get_db)):
     row = db.get(Auction, auction_id)
     if row is None or deadline_status(row.proposal_deadline) != "active":
         raise HTTPException(status_code=404, detail="Auction listing not found")
+    if row.category == "clearance":
+        expected_source = {
+            "executive_agencies": "setad_clearance_executive_agencies",
+            "amval_tamliki": "setad_clearance_amval_tamliki",
+        }.get(row.collection_group)
+        if expected_source is None or row.source != expected_source:
+            raise HTTPException(status_code=422, detail="لینک مستقیم این منبع در دسترس نیست.")
+
+        raw_payload = row.raw_payload if isinstance(row.raw_payload, dict) else {}
+        base_trade_id = row.item_reference_no or raw_payload.get("partyNumber")
+        try:
+            target_url = build_centralboard_detail_url(base_trade_id)
+        except SetadSourceError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail="شناسه معامله برای ساخت لینک مستقیم معتبر نیست.",
+            ) from exc
+        return RedirectResponse(
+            url=target_url,
+            status_code=302,
+            headers={"Cache-Control": "no-store"},
+        )
+
     if (
         row.collection_group != "executive_agencies"
         or row.category == "clearance"
