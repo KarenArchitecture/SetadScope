@@ -65,7 +65,6 @@ def backfill_clearance_window_dates(db: Session) -> int:
         Auction.proposal_start.is_(None),
         Auction.proposal_deadline.is_(None),
         Auction.site_show_end_at.is_(None),
-        Auction.document_deadline.is_(None),
     )
     rows = db.scalars(
         select(Auction).where(Auction.category == "clearance", missing_date)
