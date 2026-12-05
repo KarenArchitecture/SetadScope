@@ -287,8 +287,8 @@ def test_same_source_identity_is_isolated_between_collection_groups(tmp_path):
             headers = [cell.value for cell in sheet[1]]
             assert "مجموعه" not in headers
             assert headers[0] == "شماره مزایده / حراج"
-            assert sheet.max_row == 3
-            assert [sheet.cell(row=index, column=1).value for index in (2, 3)] == ["GROUP-A-991", "GROUP-A-991"]
+            assert sheet.max_row == 2
+            assert sheet.cell(row=2, column=1).value == "GROUP-A-991"
         finally:
             db.execute(delete(Auction).where(Auction.source_party_id == source_id))
             db.commit()
@@ -398,7 +398,7 @@ def test_tender_relevance_filter_and_export_share_same_dataset(tmp_path):
             assert export.status_code == 200
             sheet = load_workbook(BytesIO(export.content)).active
             assert sheet.max_row == 2
-            assert sheet["B2"].value == "T-799901"
+            assert sheet["A2"].value == "T-799901"
         finally:
             db.execute(delete(Tender).where(Tender.source_tender_id.in_(["799901", "799902"])))
             db.commit()
@@ -727,7 +727,7 @@ def test_registered_listing_type_appears_in_search_and_excel(monkeypatch):
             response = client.get("/api/search/export.xlsx", params={"kind": "quote"})
             assert response.status_code == 200, response.text
             rows = list(load_workbook(BytesIO(response.content)).active.values)
-            assert [row[1] for row in rows[1:]] == ["استعلام بها"]
+            assert [row[0] for row in rows[1:]] == ["استعلام بها"]
         finally:
             db.execute(delete(Auction).where(Auction.source_party_id == "quote-fixture"))
             db.commit()
