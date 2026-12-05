@@ -1720,7 +1720,7 @@ def export_auctions(
     query = query.order_by(*priority, ordering, Auction.id.asc())
     headers = [
         "شماره مزایده / حراج", "دسته", "عنوان", "عنوان مورد", "سازمان", "استان", "شهر",
-        "تاریخ اعلام در سایت", "شروع پیشنهاد", "مهلت پیشنهاد", "مهلت دریافت اسناد",
+        "تاریخ اعلام در سایت", "مهلت پیشنهاد", "مهلت دریافت اسناد",
         "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع",
     ]
 
@@ -1731,7 +1731,7 @@ def export_auctions(
                 excel_safe(a.title), excel_safe(a.item_title),
                 excel_safe(a.organization), excel_safe(a.province), excel_safe(a.city),
                 persian_timestamp(a.site_show_start_at or a.publish_start_at),
-                persian_timestamp(a.proposal_start), persian_timestamp(a.proposal_deadline),
+                persian_timestamp(a.proposal_deadline),
                 persian_timestamp(a.document_deadline),
                 a.base_total_price, a.trust_amount,
                 persian_timestamp(a.winner_announce_at), persian_timestamp(a.opening_at),
@@ -1741,8 +1741,8 @@ def export_auctions(
     return excel_download(
         db, query, progress, "setadscope_auctions.xlsx",
         "مزایده‌ها", "SetadScopeAuctions", headers, export_rows,
-        widths=[26, 17, 52, 44, 38, 20, 20, 25, 25, 25, 25, 27, 27, 25, 25, 52],
-        numeric_columns=(12, 13),
+        widths=[26, 17, 52, 44, 38, 20, 20, 25, 25, 25, 27, 27, 25, 25, 52],
+        numeric_columns=(11, 12),
     )
 
 

@@ -106,12 +106,13 @@ def test_auction_excel_uses_business_columns_and_includes_document_deadline_and_
     headers = [cell.value for cell in sheet[1]]
     assert headers == [
         "شماره مزایده / حراج", "دسته", "عنوان", "عنوان مورد", "سازمان", "استان", "شهر",
-        "تاریخ اعلام در سایت", "شروع پیشنهاد", "مهلت پیشنهاد", "مهلت دریافت اسناد",
+        "تاریخ اعلام در سایت", "مهلت پیشنهاد", "مهلت دریافت اسناد",
         "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع",
     ]
     row = list(sheet.values)[1]
-    assert row[10]
-    assert row[12] == 250000
+    assert row[9]
+    assert row[11] == 250000
+    assert "شروع پیشنهاد" not in headers
     assert not {"شناسه", "مجموعه", "نوع قیمت", "شرح کلی", "کلمات منطبق"}.intersection(headers)
 
 
