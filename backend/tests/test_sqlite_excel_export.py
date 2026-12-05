@@ -173,6 +173,37 @@ def test_clearance_date_backfill_repairs_existing_rows_and_is_idempotent(sqlite_
         assert backfill_clearance_window_dates(db) == 0
 
 
+def test_clearance_window_remains_active_until_end_then_is_purged(sqlite_engine):
+    from app.services.retention import deadline_status, purge_expired
+
+    start = datetime(2026, 12, 6, 6, 0, tzinfo=timezone.utc)
+    deadline = datetime(2026, 12, 6, 7, 0, tzinfo=timezone.utc)
+    before_deadline = datetime(2026, 12, 5, 17, 45, tzinfo=timezone.utc)
+
+    with Session(sqlite_engine) as db:
+        row = Auction(
+            source="setad_clearance_executive_agencies",
+            source_party_id="clearance-one-hour-window",
+            category="clearance",
+            proposal_start=start,
+            proposal_deadline=deadline,
+            raw_payload={},
+        )
+        db.add(row)
+        db.commit()
+        row_id = row.id
+
+        assert deadline_status(row.proposal_deadline, before_deadline) == "active"
+        assert purge_expired(db, now=before_deadline) == {"auctions": 0, "tenders": 0}
+        db.commit()
+        assert db.get(Auction, row_id) is not None
+
+        assert deadline_status(deadline, deadline) == "expired"
+        assert purge_expired(db, now=deadline) == {"auctions": 1, "tenders": 0}
+        db.commit()
+        assert db.get(Auction, row_id) is None
+
+
 def test_tracked_excel_uses_consistent_read_snapshot(sqlite_engine):
     with Session(sqlite_engine) as writer:
         writer.add(Auction(source_party_id="before", raw_payload={}))
