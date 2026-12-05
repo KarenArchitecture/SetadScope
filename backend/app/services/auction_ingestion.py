@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import String, cast, or_
+from sqlalchemy import String, cast, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
@@ -55,6 +55,55 @@ def _date(obj: dict, key: str):
 
 def _id(value):
     return str(value) if value is not None and value != "" else None
+
+
+def backfill_clearance_window_dates(db: Session) -> int:
+    """Repair announcement/deadline timestamps for already-imported Central Board cards."""
+    missing_date = or_(
+        Auction.site_show_start_at.is_(None),
+        Auction.publish_start_at.is_(None),
+        Auction.proposal_start.is_(None),
+        Auction.proposal_deadline.is_(None),
+        Auction.site_show_end_at.is_(None),
+        Auction.document_deadline.is_(None),
+    )
+    rows = db.scalars(
+        select(Auction).where(Auction.category == "clearance", missing_date)
+    ).all()
+    updated_rows = 0
+    for row in rows:
+        record = _dict(row.raw_payload)
+        if not record:
+            continue
+        date_start = parse_setad_datetime(
+            str(record.get("jalaliFromProposalDate") or "").replace(" - ", " ")
+        )
+        date_deadline = parse_setad_datetime(
+            str(record.get("jalaliSendDeadlineDate") or "").replace(" - ", " ")
+        )
+        document_deadline = parse_setad_datetime(
+            str(record.get("jalaliDocumentDeadlineDate") or "").replace(" - ", " ")
+        )
+        source_created = _date(record, "insertDate")
+        announcement = date_start or source_created
+        values = {
+            "site_show_start_at": announcement,
+            "publish_start_at": announcement,
+            "proposal_start": date_start,
+            "proposal_deadline": date_deadline,
+            "site_show_end_at": date_deadline,
+            "document_deadline": document_deadline,
+        }
+        changed = False
+        for field, value in values.items():
+            if getattr(row, field) is None and value is not None:
+                setattr(row, field, value)
+                changed = True
+        if changed:
+            updated_rows += 1
+    if updated_rows:
+        db.commit()
+    return updated_rows
 
 
 def project_auction(
@@ -147,6 +196,7 @@ def project_auction(
     else:
         price = record.get("basePrice")
         price_type = "clearance_base"
+        # The captured Central Board card payloads do not expose a deposit field.
         trust_amount = None
         asset_type = record.get("categoryName")
 

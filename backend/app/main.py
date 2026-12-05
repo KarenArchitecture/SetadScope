@@ -31,6 +31,7 @@ from app.services.auction_ingestion import (
     AUCTION_CATEGORIES_BY_GROUP,
     COLLECTION_GROUPS,
     import_auction_pages,
+    backfill_clearance_window_dates,
     resolve_collection_group,
 )
 from app.auction_category_jobs import category_raw_dir, latest_category_files, partial_category_files
@@ -47,6 +48,16 @@ from app.search_api import router as global_search_router
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     initialize_database()
+    try:
+        with SessionLocal() as db:
+            repaired = backfill_clearance_window_dates(db)
+            if repaired:
+                logging.getLogger(__name__).info(
+                    "Backfilled announcement/deadline dates for %s existing clearance notices",
+                    repaired,
+                )
+    except Exception:
+        logging.getLogger(__name__).exception("Initial clearance date backfill failed; will retry on next start")
 
     def sweep():
         with SessionLocal() as db:

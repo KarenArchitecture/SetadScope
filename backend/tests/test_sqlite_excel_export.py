@@ -132,6 +132,46 @@ def test_global_excel_includes_auction_document_deadline_and_deposit(client_with
     assert rows["3105091263000008"][documents_column]
 
 
+def test_clearance_date_backfill_repairs_existing_rows_and_is_idempotent(sqlite_engine):
+    from app.services.auction_ingestion import backfill_clearance_window_dates
+    from app.services.date_normalization import parse_setad_datetime
+
+    payload = {
+        "tagCode": 343,
+        "insertDate": None,
+        "jalaliFromProposalDate": "1405/09/16 - 08:30",
+        "jalaliSendDeadlineDate": "1405/09/16 - 09:30",
+        "jalaliDocumentDeadlineDate": "1405/09/16 - 08:00",
+    }
+    with Session(sqlite_engine) as db:
+        row = Auction(
+            source="setad_clearance_executive_agencies",
+            source_party_id="clearance-backfill",
+            category="clearance",
+            collection_group="executive_agencies",
+            raw_payload=payload,
+        )
+        db.add(row)
+        db.commit()
+        row_id = row.id
+
+    with Session(sqlite_engine) as db:
+        assert backfill_clearance_window_dates(db) == 1
+
+    with Session(sqlite_engine) as db:
+        row = db.get(Auction, row_id)
+        expected_start = parse_setad_datetime("1405/09/16 08:30")
+        expected_end = parse_setad_datetime("1405/09/16 09:30")
+        expected_documents = parse_setad_datetime("1405/09/16 08:00")
+        assert row.site_show_start_at == expected_start
+        assert row.publish_start_at == expected_start
+        assert row.proposal_start == expected_start
+        assert row.proposal_deadline == expected_end
+        assert row.site_show_end_at == expected_end
+        assert row.document_deadline == expected_documents
+        assert backfill_clearance_window_dates(db) == 0
+
+
 def test_tracked_excel_uses_consistent_read_snapshot(sqlite_engine):
     with Session(sqlite_engine) as writer:
         writer.add(Auction(source_party_id="before", raw_payload={}))
