@@ -1708,18 +1708,16 @@ def export_auctions(
     priority = [case((func.trim(Auction.province).ilike("%گلستان%"), 0), else_=1)] if prioritize_golestan else []
     query = query.order_by(*priority, ordering, Auction.id.asc())
     headers = [
-        "شناسه", "شماره مزایده / حراج", "مجموعه", "دسته", "عنوان", "عنوان مورد", "نوع قیمت", "شرح کلی", "کلمات منطبق", "سازمان", "استان", "شهر",
+        "شماره مزایده / حراج", "دسته", "عنوان", "عنوان مورد", "سازمان", "استان", "شهر",
         "تاریخ اعلام در سایت", "شروع پیشنهاد", "مهلت پیشنهاد", "مهلت دریافت اسناد",
-        "مبلغ پایه (واحد تأییدنشده)", "مبلغ سپرده (واحد تأییدنشده)",
-        "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع",
+        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع",
     ]
 
     def export_rows():
         for a in db.scalars(query).yield_per(500):
             yield [
-                excel_safe(a.source_party_id), excel_safe(a.auction_no), COLLECTION_GROUP_LABELS.get(a.collection_group, a.collection_group), AUCTION_CATEGORY_LABELS.get(a.category, a.category),
-                excel_safe(a.title), excel_safe(a.item_title), excel_safe(a.price_type),
-                excel_safe(a.description), excel_safe(", ".join(a.matched_keywords or [])),
+                excel_safe(a.auction_no), AUCTION_CATEGORY_LABELS.get(a.category, a.category),
+                excel_safe(a.title), excel_safe(a.item_title),
                 excel_safe(a.organization), excel_safe(a.province), excel_safe(a.city),
                 persian_timestamp(a.site_show_start_at or a.publish_start_at),
                 persian_timestamp(a.proposal_start), persian_timestamp(a.proposal_deadline),
@@ -1732,8 +1730,8 @@ def export_auctions(
     return excel_download(
         db, query, progress, "setadscope_auctions.xlsx",
         "مزایده‌ها", "SetadScopeAuctions", headers, export_rows,
-        widths=[23, 26, 22, 17, 52, 44, 22, 65, 32, 38, 20, 20, 25, 25, 25, 25, 27, 27, 25, 25, 52],
-        numeric_columns=(17, 18),
+        widths=[26, 17, 52, 44, 38, 20, 20, 25, 25, 25, 25, 27, 27, 25, 25, 52],
+        numeric_columns=(12, 13),
     )
 
 

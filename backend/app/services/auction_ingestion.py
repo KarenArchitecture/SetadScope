@@ -159,10 +159,14 @@ def project_auction(
     )
 
     if category == "clearance":
+        # Central Board exposes a proposal window rather than a separate
+        # publication timestamp: its start is the best available announcement
+        # date, and its end is the proposal deadline.
         date_start = parse_setad_datetime(str(record.get("jalaliFromProposalDate") or "").replace(" - ", " "))
         date_deadline = parse_setad_datetime(str(record.get("jalaliSendDeadlineDate") or "").replace(" - ", " "))
         doc_deadline = parse_setad_datetime(str(record.get("jalaliDocumentDeadlineDate") or "").replace(" - ", " "))
-        announce = _date(record, "insertDate")
+        source_created = _date(record, "insertDate")
+        announce = date_start or source_created
         last_modify = parse_setad_datetime(str(record.get("jalaliLastEditDate") or "").replace(" - ", " "))
         auction_no = _id(record.get("number"))
         auction_id = _id(record.get("tableId"))
@@ -177,6 +181,7 @@ def project_auction(
         date_deadline = _date(auction, "toProposalDate")
         doc_deadline = _date(auction, "receiptDocumentDate")
         announce = _date(auction, "fromSiteShowDate")
+        source_created = _date(auction, "createDate")
         last_modify = _date(auction, "lastModifyDate")
         auction_no = _id(auction.get("auctionNo"))
         auction_id = _id(auction.get("id"))
@@ -215,7 +220,7 @@ def project_auction(
         "opened_at": _date(auction, "openedDate") if category != "clearance" else None,
         "opening_at": _date(auction, "openingDate") if category != "clearance" else None,
         "last_modify_at": last_modify,
-        "source_created_at": _date(auction, "createDate") if category != "clearance" else announce,
+        "source_created_at": source_created,
         "trust_opened_at": _date(auction, "trustOpenedDate") if category != "clearance" else None,
         "base_total_price": to_decimal(price),
         "trust_amount": to_decimal(trust_amount),

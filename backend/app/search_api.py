@@ -360,16 +360,11 @@ def export_global_search(
     priority = [case((func.trim(rows.c.province).ilike("%گلستان%"), 0), else_=1)] if prioritize_golestan else []
     query = query.order_by(*priority, ordering, rows.c.record_type.asc(), rows.c.record_id.asc())
 
-    group_labels = {
-        "executive_agencies": "دستگاه‌های اجرایی",
-        "amval_tamliki": "سازمان جمع‌آوری و فروش اموال تملیکی",
-    }
-
     headers = [
-        "شناسه رکورد", "نوع معامله", "مجموعه", "دسته مزایده", "منبع",
-        "شماره مزایده / حراج / مناقصه", "عنوان", "سازمان برگزارکننده", "استان", "شهر",
-        "تاریخ اعلام", "مهلت پیشنهاد", "مبلغ پایه", "واحد پول",
-        "وضعیت", "مرتبط با کلیدواژه‌ها", "نوع فراخوان", "مهلت دریافت اسناد",
+        "نوع معامله", "دسته مزایده", "منبع", "شماره آگهی",
+        "عنوان", "سازمان برگزارکننده", "استان", "شهر",
+        "تاریخ اعلام", "مهلت پیشنهاد", "مبلغ پایه", "مبلغ ودیعه",
+        "واحد پول", "وضعیت", "نوع فراخوان", "مهلت دریافت اسناد",
     ]
 
     def export_rows():
@@ -379,12 +374,8 @@ def export_global_search(
             if row.get("collection_group") == "amval_tamliki" and row["source"] == "setad_clearance_amval_tamliki":
                 source_label = "سامانه حراج اموال تملیکی"
 
-            announcement_at = row["announcement_at"]
-            deadline_at = row["deadline_at"]
             yield [
-                row["record_id"],
                 LISTING_TYPES[record_type].label,
-                group_labels.get(row.get("collection_group"), "—"),
                 AUCTION_CATEGORIES.get(row.get("category"), "—"),
                 excel_safe(source_label),
                 excel_safe(row["record_number"]),
@@ -392,12 +383,12 @@ def export_global_search(
                 excel_safe(row["organization"]),
                 excel_safe(row["province"]),
                 excel_safe(row["city"]),
-                persian_timestamp(announcement_at),
-                persian_timestamp(deadline_at),
+                persian_timestamp(row["announcement_at"]),
+                persian_timestamp(row["deadline_at"]),
                 row["base_total_price"],
+                row["trust_amount"],
                 "ریال" if row["money_unit"] == "IRR" else row["money_unit"] or "",
                 excel_safe("منتشر شده" if row["state"] == "PUBLISHED" else row["state"]),
-                "بله" if row["has_keyword_match"] else "خیر",
                 excel_safe(row["type_name"]),
                 persian_timestamp(row["documents_deadline_at"]),
             ]
@@ -405,6 +396,6 @@ def export_global_search(
     return excel_download(
         db, query, progress, "setadscope_global.xlsx",
         "تمام معاملات", "SetadScopeGlobal", headers, export_rows,
-        widths=[18, 15, 34, 18, 36, 24, 54, 38, 20, 20, 25, 25, 24, 16, 20, 20, 26, 25],
-        numeric_columns=(13,),
+        widths=[15, 18, 36, 24, 54, 38, 20, 20, 25, 25, 27, 27, 16, 20, 26, 25],
+        numeric_columns=(11, 12),
     )

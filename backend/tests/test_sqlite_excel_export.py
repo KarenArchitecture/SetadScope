@@ -35,14 +35,19 @@ def client_with_data(sqlite_engine, monkeypatch):
                     source="setad_main_estate", title="فروش چوب", category="movable",
                     province="گلستان", state="PUBLISHED", has_keyword_match=True,
                     site_show_start_at=now, proposal_deadline=now + timedelta(days=2),
-                    base_total_price=Decimal("1250000"), raw_payload={}),
-            Auction(source_party_id="export-clearance", title="حراج چوب", category="clearance",
+                    document_deadline=now + timedelta(hours=12),
+                    base_total_price=Decimal("1250000"), trust_amount=Decimal("250000"),
+                    description="شرح داخلی برای تست", matched_keywords=["چوب"], raw_payload={}),
+            Auction(source_party_id="export-clearance", auction_no="3105091263000009",
+                    title="حراج چوب", category="clearance",
                     source="setad_clearance_executive_agencies", province="گلستان",
                     state="PUBLISHED", has_keyword_match=True,
                     site_show_start_at=now, proposal_deadline=now + timedelta(days=2),
-                    raw_payload={}),
-            Tender(source_tender_id="export-tender", title="خرید چوب", province="گلستان",
+                    document_deadline=now + timedelta(hours=10), raw_payload={}),
+            Tender(source_tender_id="export-tender", tender_number="T-2026-001",
+                   title="خرید چوب", province="گلستان",
                    state="PUBLISHED", has_keyword_match=True, public_notification_at=now,
+                   documents_deadline_at=now + timedelta(hours=8),
                    proposal_deadline_at=now + timedelta(days=2), raw_payload={}),
         ])
         db.commit()
@@ -62,11 +67,11 @@ def client_with_data(sqlite_engine, monkeypatch):
 
 @pytest.mark.parametrize("route,params,identity_column,expected", [
     ("auctions", {"category": "all", "categories": ["movable"], "recent_hours": 24},
-     0, {"export-auction"}),
-    ("auctions", {"category": "clearance"}, 0, {"export-clearance"}),
-    ("tenders", {"province": "گلستان"}, 0, {"export-tender"}),
-    ("tenders", {"recent_hours": 24}, 0, {"export-tender"}),
-    ("search", {"matched_only": True}, 5, {"3105091263000008", "export-clearance", "export-tender"}),
+     0, {"3105091263000008"}),
+    ("auctions", {"category": "clearance"}, 0, {"3105091263000009"}),
+    ("tenders", {"province": "گلستان"}, 0, {"T-2026-001"}),
+    ("tenders", {"recent_hours": 24}, 0, {"T-2026-001"}),
+    ("search", {"matched_only": True}, 3, {"3105091263000008", "3105091263000009", "T-2026-001"}),
     ("tenders", {"province": "no-matches"}, 0, set()),
 ])
 @pytest.mark.parametrize("tracked", [True, False])
@@ -92,6 +97,39 @@ def test_excel_download_routes(client_with_data, route, params, identity_column,
         workbook.close()
     if tracked:
         assert client_with_data.get(f"/api/excel/progress/{export_id}").json() is None
+
+
+def test_auction_excel_uses_business_columns_and_includes_document_deadline_and_deposit(client_with_data):
+    response = client_with_data.get("/api/auctions/export.xlsx", params={"category": "movable", "matched_only": False})
+    assert response.status_code == 200
+    sheet = load_workbook(BytesIO(response.content)).active
+    headers = [cell.value for cell in sheet[1]]
+    assert headers == [
+        "شماره مزایده / حراج", "دسته", "عنوان", "عنوان مورد", "سازمان", "استان", "شهر",
+        "تاریخ اعلام در سایت", "شروع پیشنهاد", "مهلت پیشنهاد", "مهلت دریافت اسناد",
+        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع",
+    ]
+    row = list(sheet.values)[1]
+    assert row[10]
+    assert row[12] == 250000
+    assert not {"شناسه", "مجموعه", "نوع قیمت", "شرح کلی", "کلمات منطبق"}.intersection(headers)
+
+
+def test_global_excel_includes_auction_document_deadline_and_deposit(client_with_data):
+    response = client_with_data.get("/api/search/export.xlsx", params={"matched_only": True})
+    assert response.status_code == 200
+    sheet = load_workbook(BytesIO(response.content)).active
+    headers = [cell.value for cell in sheet[1]]
+    assert "مهلت دریافت اسناد" in headers
+    assert "مبلغ ودیعه" in headers
+    assert not {"شناسه رکورد", "مجموعه", "مرتبط با کلیدواژه‌ها"}.intersection(headers)
+    values = list(sheet.values)
+    number_column = headers.index("شماره آگهی")
+    deposit_column = headers.index("مبلغ ودیعه")
+    documents_column = headers.index("مهلت دریافت اسناد")
+    rows = {row[number_column]: row for row in values[1:]}
+    assert rows["3105091263000008"][deposit_column] == 250000
+    assert rows["3105091263000008"][documents_column]
 
 
 def test_tracked_excel_uses_consistent_read_snapshot(sqlite_engine):
@@ -136,7 +174,7 @@ def test_selected_export_cannot_bypass_deadline_and_auction_number_is_text(clien
     response = client_with_data.post("/api/auctions/export.xlsx", json={"selected_ids": ids})
     assert response.status_code == 200
     sheet = load_workbook(BytesIO(response.content)).active
-    assert list(sheet.values)[1][0:2] == ("export-auction", "3105091263000008")
+    assert list(sheet.values)[1][0:2] == ("3105091263000008", "منقول")
     assert sheet.max_row == 2
     assert client_with_data.get("/api/auctions", params={"status": "archive"}).json()["total"] == 0
 

@@ -285,9 +285,10 @@ def test_same_source_identity_is_isolated_between_collection_groups(tmp_path):
             assert export.status_code == 200
             sheet = load_workbook(BytesIO(export.content)).active
             headers = [cell.value for cell in sheet[1]]
-            assert "مجموعه" in headers
-            group_column = headers.index("مجموعه") + 1
-            assert sheet.cell(row=2, column=group_column).value == "سازمان اموال تملیکی"
+            assert "مجموعه" not in headers
+            assert headers[0] == "شماره مزایده / حراج"
+            assert sheet.max_row == 3
+            assert [sheet.cell(row=index, column=1).value for index in (2, 3)] == ["GROUP-A-991", "GROUP-A-991"]
         finally:
             db.execute(delete(Auction).where(Auction.source_party_id == source_id))
             db.commit()
@@ -587,7 +588,9 @@ def test_combined_auction_selection_and_today_filter_match_excel(monkeypatch):
             workbook = client.get("/api/auctions/export.xlsx", params={**params, "export_id": export_id})
             assert workbook.status_code == 200, workbook.text
             sheet = load_workbook(BytesIO(workbook.content)).active
-            assert {cell.value for cell in sheet["A"][1:]} == {ids[0], ids[3]}
+            headers = [cell.value for cell in sheet[1]]
+            title_column = headers.index("عنوان") + 1
+            assert {sheet.cell(row=index, column=title_column).value for index in range(2, sheet.max_row + 1)} == {ids[0], ids[3]}
             assert client.get(f"/api/excel/progress/{export_id}").json() is None
 
             params["collection_group"] = "all"
@@ -635,7 +638,9 @@ def test_global_advanced_tender_filters_match_excel():
             workbook = client.get("/api/search/export.xlsx", params=params)
             assert workbook.status_code == 200, workbook.text
             sheet = load_workbook(BytesIO(workbook.content)).active
-            assert [cell.value for cell in sheet["F"][1:]] == ids[:1]
+            values = list(sheet.values)
+            number_column = values[0].index("شماره آگهی")
+            assert [row[number_column] for row in values[1:]] == ids[:1]
         finally:
             db.rollback()
             db.execute(delete(Tender).where(Tender.source_tender_id.in_(ids)))
@@ -799,12 +804,12 @@ def test_recent_report_excel_contains_only_the_rolling_window(kind):
             if model is Auction:
                 record = Auction(
                     source="setad_main_estate", source_party_id=identifier, category="movable",
-                    collection_group="executive_agencies", site_show_start_at=announcement,
+                    collection_group="executive_agencies", title=identifier, site_show_start_at=announcement,
                     proposal_deadline=now + timedelta(days=2), state="PUBLISHED", raw_payload={},
                 )
             else:
                 record = Tender(
-                    source_tender_id=identifier, public_notification_at=announcement,
+                    source_tender_id=identifier, title=identifier, public_notification_at=announcement,
                     proposal_deadline_at=now + timedelta(days=2), state="PUBLISHED", raw_payload={},
                 )
             db.add(record)
@@ -815,7 +820,9 @@ def test_recent_report_excel_contains_only_the_rolling_window(kind):
             })
             assert response.status_code == 200
             workbook = load_workbook(BytesIO(response.content), read_only=True)
-            rows = {row[0] for row in workbook.active.values}
+            values = list(workbook.active.values)
+            title_column = values[0].index("عنوان")
+            rows = {row[title_column] for row in values[1:]}
             assert rows.intersection(identifiers) == {"rolling-recent"}
         finally:
             db.execute(delete(model).where(identity_column.in_(identifiers)))

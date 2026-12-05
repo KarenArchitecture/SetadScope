@@ -291,7 +291,7 @@ def export_tenders(
         sort_order.insert(0, case((func.trim(Tender.province).ilike("%گلستان%"), 0), else_=1).asc())
     query = query.order_by(*sort_order)
     headers = [
-        "شناسه منبع", "شماره مناقصه", "عنوان", "نوع فراخوان", "سازمان",
+        "شماره مناقصه", "عنوان", "نوع فراخوان", "سازمان",
         "استان", "شهر", "شرح", "تاریخ انتشار", "مهلت دریافت اسناد",
         "مهلت پیشنهاد", "تاریخ بازگشایی", "وضعیت",
     ]
@@ -299,7 +299,6 @@ def export_tenders(
     def export_rows():
         for row in db.scalars(query).yield_per(500):
             yield [
-                excel_safe(row.source_tender_id),
                 excel_safe(row.tender_number),
                 excel_safe(row.title),
                 excel_safe(row.type_name),
@@ -317,7 +316,7 @@ def export_tenders(
     return excel_download(
         db, query, progress, "setadscope_tenders.xlsx",
         "مناقصه‌ها", "SetadScopeTenders", headers, export_rows,
-        widths=[25, 24, 53, 28, 40, 21, 21, 66, 25, 25, 25, 25, 20],
+        widths=[24, 53, 28, 40, 21, 21, 66, 25, 25, 25, 25, 20],
     )
 
 

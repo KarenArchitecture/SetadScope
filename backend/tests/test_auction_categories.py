@@ -139,6 +139,9 @@ def test_clearance_cards_price_unit_and_jalali_deadline():
     assert row["document_deadline"] is None
     assert row["proposal_deadline"].hour == 19
     assert row["proposal_start"].hour == 8
+    assert row["site_show_start_at"] == row["proposal_start"]
+    assert row["publish_start_at"] == row["proposal_start"]
+    assert row["source_created_at"] is None
     assert row["asset_type"] == "لوازم خانگی، صوتی و تصویری"
 
 
