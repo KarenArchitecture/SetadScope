@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.db.models import Tender
 from app.services.date_normalization import persian_timestamp
 from app.db.session import get_db
-from app.services.listing_filters import announced_today, date_range
+from app.services.listing_filters import announced_today, date_range, normalize_state, state_condition, state_filter_options
 from app.services.retention import deadline_status, future_deadline
 from app.excel_api import ExportProgress, excel_download, track_excel_export
 
@@ -51,7 +51,7 @@ def tender_to_dict(tender: Tender, include_raw: bool = False) -> dict:
         "province": tender.province,
         "city": tender.city,
         "description": tender.description,
-        "state": tender.state,
+        "state": normalize_state(tender.state),
         "public_notification_date": tender.public_notification_date,
         "announcement_at": tender.public_notification_at,
         "documents_deadline_date": tender.documents_deadline_date,
@@ -108,8 +108,7 @@ def filtered_tender_query(
     if city:
         query = query.where(Tender.city == city)
     if state:
-        query = query.where(Tender.state.in_(("PUBLISHED", "منتشر شده", "منتشرشده", "منتشر‌شده"))
-                            if state == "PUBLISHED" else Tender.state == state)
+        query = query.where(state_condition(Tender.state, state))
     if type_name:
         query = query.where(Tender.type_name == type_name)
 
@@ -156,12 +155,7 @@ def tender_filter_options(db: Session) -> dict[str, list]:
         .distinct()
         .order_by(Tender.province, Tender.city)
     ).all()
-    states = db.scalars(
-        select(Tender.state)
-        .where(future_deadline(Tender.proposal_deadline_at), Tender.state.is_not(None))
-        .distinct()
-        .order_by(Tender.state)
-    ).all()
+    states = state_filter_options()
     types = db.scalars(
         select(Tender.type_name)
         .where(future_deadline(Tender.proposal_deadline_at), Tender.type_name.is_not(None))
@@ -310,7 +304,7 @@ def export_tenders(
                 persian_timestamp(row.documents_deadline_at or row.documents_deadline_date),
                 persian_timestamp(row.proposal_deadline_at or row.proposal_deadline_date),
                 persian_timestamp(row.opening_at or row.opening_date),
-                excel_safe("منتشر شده" if row.state == "PUBLISHED" else row.state),
+                excel_safe("منتشر شده" if normalize_state(row.state) == "PUBLISHED" else "نامعلوم"),
             ]
 
     return excel_download(

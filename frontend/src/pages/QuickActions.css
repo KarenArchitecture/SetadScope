@@ -131,3 +131,14 @@
 .quick-notice-types label { display: inline-block; margin-inline-end: 16px; }
 .quick-notice-types input { accent-color: var(--accent); }
 .quick-settings-columns fieldset:disabled { opacity: .55; }
+
+.quick-run-result {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.9;
+}
+.quick-run-result p { margin: 4px 0; }
+.quick-run-result strong { color: var(--text-primary); font-weight: 850; }

@@ -827,3 +827,130 @@ def test_recent_report_excel_contains_only_the_rolling_window(kind):
         finally:
             db.execute(delete(model).where(identity_column.in_(identifiers)))
             db.commit()
+
+def test_global_search_multi_select_filters_auction_categories_and_tenders():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+    from sqlalchemy import delete
+    from app.db.models import Tender
+
+    prefix = "global-multiselect-regression"
+    categories = ("movable", "immovable", "rental", "clearance", "minor")
+    auction_ids = {}
+    tender_id = None
+
+    with SessionLocal() as db:
+        try:
+            for category in categories:
+                row = Auction(
+                    source=SOURCES[category],
+                    source_party_id=f"{prefix}-{category}",
+                    collection_group="executive_agencies",
+                    category=category,
+                    title=f"{prefix} آگهی آزمایشی {category}",
+                    state="1116" if category == "movable" else "CORRECTION_STEP",
+                    base_total_price=1000,
+                    proposal_deadline=FUTURE_TIMESTAMP,
+                    raw_payload={"fixture": prefix, "category": category},
+                )
+                db.add(row)
+                db.flush()
+                auction_ids[category] = row.id
+
+            tender = Tender(
+                source="setad_tender",
+                source_tender_id=f"{prefix}-tender",
+                tender_number=f"{prefix}-number",
+                title=f"{prefix} مناقصه آزمایشی چندانتخابی",
+                type_name="مناقصه عمومی",
+                state="CORRECTION_STEP",
+                proposal_deadline_at=FUTURE_TIMESTAMP,
+                raw_payload={"fixture": prefix},
+            )
+            db.add(tender)
+            db.flush()
+            tender_id = tender.id
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+    client = TestClient(app)
+    query_params = [
+        ("kind", "all"),
+        ("matched_only", "false"),
+        ("page_size", "100"),
+        ("listing_types", "movable"),
+        ("listing_types", "rental"),
+        ("listing_types", "tender"),
+        ("search", prefix),
+    ]
+    try:
+        response = client.get("/api/search", params=query_params)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        test_items = [item for item in body["items"] if prefix in (item.get("title") or "")]
+        assert {item["category"] for item in test_items if item["record_type"] == "auction"} == {"movable", "rental"}
+        assert {item["record_type"] for item in test_items} == {"auction", "tender"}
+        published = next(item for item in test_items if item.get("category") == "movable")
+        assert published["state"] == "PUBLISHED"
+        assert body["filter_options"]["states"] == ["PUBLISHED", "UNKNOWN"]
+
+        auction_only = client.get(
+            "/api/search",
+            params=[
+                ("kind", "auction"), ("matched_only", "false"), ("search", prefix),
+                ("listing_types", "immovable"), ("state", "UNKNOWN"),
+            ],
+        )
+        assert auction_only.status_code == 200, auction_only.text
+        assert {item["category"] for item in auction_only.json()["items"]} == {"immovable"}
+        assert all(item["state"] == "UNKNOWN" for item in auction_only.json()["items"])
+
+        auction_status = client.get(
+            "/api/auctions",
+            params={"category": "clearance", "matched_only": "false", "search": prefix, "state": "UNKNOWN"},
+        )
+        assert auction_status.status_code == 200, auction_status.text
+        assert all(item["state"] == "UNKNOWN" for item in auction_status.json()["items"])
+
+        tender_status = client.get(
+            "/api/tenders",
+            params={"matched_only": "false", "search": prefix, "state": "UNKNOWN"},
+        )
+        assert tender_status.status_code == 200, tender_status.text
+        assert all(item["state"] == "UNKNOWN" for item in tender_status.json()["items"])
+
+        export_params = [
+            ("kind", "all"), ("matched_only", "false"), ("search", prefix),
+            ("listing_types", "movable"), ("listing_types", "rental"), ("listing_types", "tender"),
+        ]
+        export = client.get("/api/search/export.xlsx", params=export_params)
+        assert export.status_code == 200, export.text
+        sheet = load_workbook(BytesIO(export.content)).active
+        rows = list(sheet.iter_rows(min_row=2, values_only=True))
+        assert len(rows) == 3
+        assert {row[1] for row in rows} == {"منقول", "اجاره", "—"}
+        assert {row[0] for row in rows} == {"مزایده", "مناقصه"}
+
+        selected_export = client.post(
+            "/api/search/export.xlsx",
+            params=[
+                ("kind", "all"), ("listing_types", "movable"), ("listing_types", "tender"),
+            ],
+            json={"selected_records": [
+                f"auction:{auction_ids['immovable']}",
+                f"tender:{tender_id}",
+            ]},
+        )
+        assert selected_export.status_code == 200, selected_export.text
+        selected_sheet = load_workbook(BytesIO(selected_export.content)).active
+        selected_rows = list(selected_sheet.iter_rows(min_row=2, values_only=True))
+        assert len(selected_rows) == 1
+        assert selected_rows[0][0] == "مناقصه"
+    finally:
+        with SessionLocal() as db:
+            db.execute(delete(Auction).where(Auction.source_party_id.like(f"{prefix}-%")))
+            db.execute(delete(Tender).where(Tender.source_tender_id.like(f"{prefix}-%")))
+            db.commit()

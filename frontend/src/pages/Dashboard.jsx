@@ -29,6 +29,7 @@ import ExcelExportButton from "../components/ExcelExportButton";
 import FiltersPanel from "../components/FiltersPanel";
 import useListingFilters from "../hooks/useListingFilters";
 import { notifyToast } from "../utils/toast";
+import { announceCollectionFinished, COLLECTION_FINISHED_EVENT, formatElapsedDuration } from "../utils/collection";
 import "./Dashboard.css";
 import "../styles/redesign.css";
 
@@ -188,18 +189,27 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
   const panelLabel = kind === "tenders" ? "فرآیند مناقصه‌ها"
     : [kind === "clearance" ? "فرآیند حراج" : "فرآیند مزایده‌ها", CATEGORY_LABELS[category], ownerLabel]
         .filter(Boolean).join(" · ");
+  const duration = formatElapsedDuration(state);
+  const storedCount = state.records_stored ?? state.totals?.stored ?? 0;
+  const fetchedCount = state.records_fetched ?? state.totals?.fetched ?? 0;
+  const pagesRead = state.pages_read ?? state.pages_completed;
 
   if (state.status === "completed") {
-    const stored = state.records_stored ?? state.totals?.stored ?? 0;
     return (
       <section className="collection-progress">
         <div className="collection-progress__summary" role="status">
           <CheckCircle2 size={16} />
-          {panelLabel} · {state.strategy === "incremental"
-            ? (stored ? formatNumber(stored) + " آگهی جدید ذخیره شد" : "آگهی جدیدی پیدا نشد")
-            : formatNumber(stored) + " آگهی اضافه یا به‌روزرسانی شد"}
-          {state.pages_read != null && " · " + formatNumber(state.pages_read) + " صفحه خوانده شد"}
+          <span>{panelLabel} · {state.strategy === "incremental"
+            ? "جمع‌آوری آگهی‌های جدید تمام شد"
+            : "جمع‌آوری با موفقیت انجام شد"}</span>
+          <span className="collection-progress__summary-counts">
+            <strong>{formatNumber(storedCount)}</strong> آگهی ذخیره‌شده
+            {" · "}
+            <strong>{formatNumber(fetchedCount)}</strong> رکورد دریافت‌شده
+            {pagesRead != null && <> · <strong>{formatNumber(pagesRead)}</strong> صفحه خوانده‌شده</>}
+          </span>
         </div>
+        {duration && <p className="collection-progress__duration">مدت عملیات: <strong>{duration}</strong></p>}
         <button type="button" className="collection-progress__dismiss" aria-label="بستن وضعیت جمع‌آوری" onClick={onDismiss}>
           <X size={14} />
         </button>
@@ -279,6 +289,7 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
           waiting ? "دریافت اطلاعات به‌صورت مرحله‌ای ادامه دارد." : state.message
         )}
       </p>
+      {finished && duration && <p className="collection-progress__duration">مدت عملیات: <strong>{duration}</strong></p>}
       {!isBatch && state.status === "failed" && state.resumable && onRetry && (
         <div className="collection-progress__resume">
           <p>
@@ -315,6 +326,8 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
               <strong>{formatNumber((state.records_fetched || 0) +
                 (active ? state.current_records_fetched || 0 : 0))}</strong> رکورد دریافت‌شده
             </span>
+            <span><strong>{formatNumber(state.records_stored || 0)}</strong> آگهی ذخیره‌شده</span>
+            {state.pages_read != null && <span><strong>{formatNumber(state.pages_read)}</strong> صفحه خوانده‌شده</span>}
             {active && state.current_source_key && (
               <>
                 <span>
@@ -719,6 +732,15 @@ export default function Dashboard({ kind }) {
   }, [loadPage]);
 
   useEffect(() => {
+    const refreshAfterCollection = () => {
+      setPage(1);
+      void loadPage(1);
+    };
+    window.addEventListener(COLLECTION_FINISHED_EVENT, refreshAfterCollection);
+    return () => window.removeEventListener(COLLECTION_FINISHED_EVENT, refreshAfterCollection);
+  }, [loadPage]);
+
+  useEffect(() => {
     let cancelled = false;
     const targets = collectionTargets.current;
     if (!targets.has(collectionScopeKey)) {
@@ -745,7 +767,7 @@ export default function Dashboard({ kind }) {
         entry.state = nextState;
         entry.needsRefresh = false;
         setCollectionStatesByScope((current) => ({ ...current, [scopeKey]: nextState }));
-        const finished = ["completed", "completed_with_errors", "failed"].includes(nextState.status);
+        const finished = ["completed", "completed_with_errors", "failed", "cancelled"].includes(nextState.status);
         if (wasActive && finished) {
           const stored = formatNumber(nextState.records_stored || nextState.totals?.stored || 0);
           const message = nextState.kind === "auction_batch"
@@ -758,9 +780,8 @@ export default function Dashboard({ kind }) {
             message,
             { duration: 5500 },
           );
-          if ((scopeKey === collectionScopeKey || entry.category) &&
-              (nextState.status !== "failed" || nextState.records_stored > 0)) {
-            await loadPage(1);
+          if (scopeKey === collectionScopeKey || entry.category) {
+            announceCollectionFinished(nextState);
           }
         }
       } catch {
@@ -960,6 +981,7 @@ export default function Dashboard({ kind }) {
         sortable: true,
         sortKey: "base_total_price",
         className: "numeric-cell",
+        width: "170px",
         render: (item) => formatNumber(item.base_total_price),
       },
       {

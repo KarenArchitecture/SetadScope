@@ -3,7 +3,7 @@ import GolestanPriorityToggle from "./GolestanPriorityToggle";
 import JalaliDatePicker from "./JalaliDatePicker";
 
 function displayState(value) {
-  return value === "PUBLISHED" ? "منتشر شده" : value;
+  return value === "PUBLISHED" ? "منتشر شده" : "نامعلوم";
 }
 
 function retainSelection(values, selected) {

@@ -269,3 +269,57 @@ def test_retention_deletes_only_expired_and_keeps_future(sqlite_session):
     sqlite_session.commit()
     assert set(sqlite_session.scalars(select(Auction.source_party_id))) == {"future", "unknown"}
     assert set(sqlite_session.scalars(select(Tender.source_tender_id))) == {"future", "unknown"}
+
+def test_provider_state_codes_collapse_to_published_or_unknown(sqlite_session):
+    from app.services.listing_filters import (
+        normalize_state,
+        state_condition,
+        state_filter_options,
+    )
+
+    future = datetime.now(timezone.utc) + timedelta(days=30)
+    sqlite_session.add_all([
+        Auction(
+            source="setad_clearance_executive_agencies",
+            source_party_id="state-published-code",
+            collection_group="executive_agencies",
+            category="clearance",
+            state="1116",
+            proposal_deadline=future,
+            raw_payload={"aucState": 1116},
+        ),
+        Auction(
+            source="setad_clearance_executive_agencies",
+            source_party_id="state-correction-code",
+            collection_group="executive_agencies",
+            category="clearance",
+            state="CONFIRM_CORRECTION_STEP",
+            proposal_deadline=future,
+            raw_payload={"aucState": "CONFIRM_CORRECTION_STEP"},
+        ),
+        Auction(
+            source="setad_clearance_executive_agencies",
+            source_party_id="state-null",
+            collection_group="executive_agencies",
+            category="clearance",
+            state=None,
+            proposal_deadline=future,
+            raw_payload={},
+        ),
+    ])
+    sqlite_session.commit()
+
+    published = set(sqlite_session.scalars(
+        select(Auction.source_party_id).where(state_condition(Auction.state, "PUBLISHED"))
+    ))
+    unknown = set(sqlite_session.scalars(
+        select(Auction.source_party_id).where(state_condition(Auction.state, "UNKNOWN"))
+    ))
+
+    assert "state-published-code" in published
+    assert "state-correction-code" not in published
+    assert {"state-correction-code", "state-null"}.issubset(unknown)
+    assert normalize_state("1116") == "PUBLISHED"
+    assert normalize_state("CONFIRM_CORRECTION_STEP") == "UNKNOWN"
+    assert normalize_state(None) == "UNKNOWN"
+    assert state_filter_options() == ["PUBLISHED", "UNKNOWN"]

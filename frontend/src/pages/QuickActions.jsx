@@ -3,6 +3,7 @@ import { CalendarDays, ChevronLeft, Files, Gavel, MapPin, Minus, RefreshCw, Sett
 import { listingQueryParams, quickRequest } from "../services/api";
 import ExcelExportButton from "../components/ExcelExportButton";
 import "./QuickActions.css";
+import { announceCollectionFinished, formatElapsedDuration } from "../utils/collection";
 
 const categories = {
   movable: "منقول", immovable: "غیرمنقول", rental: "اجاره", clearance: "حراج", minor: "جزئی",
@@ -130,6 +131,8 @@ export default function QuickActions({ visible, onNavigate }) {
   const exportReady = state?.status === "completed";
   const partial = state?.status === "completed_with_errors";
   const starting = useRef(false);
+  const lastNotifiedRun = useRef(null);
+  const duration = formatElapsedDuration(state);
 
   useEffect(() => {
     if (!job?.id || terminal) return;
@@ -146,6 +149,14 @@ export default function QuickActions({ visible, onNavigate }) {
         }
         setState(next);
         setError("");
+        if (
+          ["completed", "completed_with_errors", "cancelled", "failed"].includes(next.status)
+          && next.started_at === job.id
+          && lastNotifiedRun.current !== job.id
+        ) {
+          announceCollectionFinished(next);
+          lastNotifiedRun.current = job.id;
+        }
         if (["cancelled", "failed", "completed_with_errors"].includes(next.status)) sessionStorage.removeItem(key);
       } catch { if (alive) setError("دریافت وضعیت دوباره تلاش می‌شود."); }
       if (alive) timer = setTimeout(poll, 900);
@@ -166,11 +177,16 @@ export default function QuickActions({ visible, onNavigate }) {
     const scope = actions[kind].combined ? reportScope(scopes[kind] ?? defaultScope) : undefined;
     setJob({ kind, scope });
     setState(null); setError(""); setExportDone(false); setStopping(false);
+    lastNotifiedRun.current = null;
     try {
       const next = await quickRequest(kind, "run", undefined, scope);
       const current = { kind, id: next.started_at, scope };
       sessionStorage.setItem(key, JSON.stringify(current));
       setState(next); setJob(current);
+      if (["completed", "completed_with_errors", "cancelled", "failed"].includes(next.status)) {
+        announceCollectionFinished(next);
+        lastNotifiedRun.current = next.started_at;
+      }
     } catch (e) {
       setError(e.response?.data?.detail || "شروع عملیات ناموفق بود.");
       setState({status:"cancelled"});
@@ -285,6 +301,18 @@ export default function QuickActions({ visible, onNavigate }) {
       <p role="status">{error || (stopping && "در حال توقف عملیات…") || state?.message || "در حال شروع عملیات…"}</p>
       {state?.total_sources > 0 && <><progress max="100" value={state.overall_progress_percent}/><p>{fa(state.completed_sources)} از {fa(state.total_sources)} منبع · {fa(state.overall_progress_percent)}٪</p></>}
       {state?.failed_sources?.map(s => <p key={s.key}>{s.label} · {s.error}</p>)}
+      {terminal && state && (
+        <div className="quick-run-result">
+          <p>
+            <strong>{fa(state.records_stored || 0)}</strong> رکورد ذخیره‌شده
+            {" · "}
+            <strong>{fa(state.records_fetched || 0)}</strong> رکورد دریافت‌شده
+            {" · "}
+            <strong>{fa(state.pages_read || 0)}</strong> صفحه خوانده‌شده
+          </p>
+          {duration && <p className="collection-progress__duration">مدت عملیات: <strong>{duration}</strong></p>}
+        </div>
+      )}
       {partial && <p>بعضی منابع ناموفق بودند. فایل موجود ممکن است ناقص باشد.</p>}
       {!stopping && (exportReady || partial) && action &&
         <ExcelExportButton autoStart={exportReady && !exportDone} onComplete={() => { setExportDone(true); sessionStorage.removeItem(key); }}

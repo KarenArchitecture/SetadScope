@@ -37,7 +37,13 @@ from app.services.auction_ingestion import (
 from app.auction_category_jobs import category_raw_dir, latest_category_files, partial_category_files
 from app.excel_api import ExportProgress, excel_download, router as excel_router, track_excel_export
 from app.services.keyword_settings import SETTING_KEY, configured_keywords, validate_keywords
-from app.services.listing_filters import announced_today, date_range
+from app.services.listing_filters import (
+    announced_today,
+    date_range,
+    normalize_state,
+    state_condition,
+    state_filter_options,
+)
 from app.services.retention import clear_database, deadline_status, future_deadline, purge_expired
 from app.services.setad_source_view import (
     SetadSourceError,
@@ -893,7 +899,7 @@ def auction_to_dict(a: Auction) -> dict:
         "organization": a.organization,
         "province": a.province,
         "city": a.city,
-        "state": a.state,
+        "state": normalize_state(a.state),
         "proposal_start": a.proposal_start,
         "proposal_deadline": a.proposal_deadline,
         "document_deadline": a.document_deadline,
@@ -967,8 +973,7 @@ def filtered_query(
     if city:
         query = query.where(Auction.city == city)
     if state:
-        query = query.where(Auction.state.in_(("PUBLISHED", "منتشر شده", "منتشرشده", "منتشر‌شده"))
-                            if state == "PUBLISHED" else Auction.state == state)
+        query = query.where(state_condition(Auction.state, state))
 
     query = query.where(
         *date_range(announcement_date, "announcement", announcement_from, announcement_to),
@@ -1029,7 +1034,7 @@ def auction_archive_stats(
         select(func.count(func.distinct(Auction.organization))).where(*scope, Auction.organization.is_not(None))
     ) or 0
     published = db.scalar(
-        select(func.count(Auction.id)).where(*scope, Auction.state == "PUBLISHED")
+        select(func.count(Auction.id)).where(*scope, state_condition(Auction.state, "PUBLISHED"))
     ) or 0
     return {
         "total": total,
@@ -1061,12 +1066,7 @@ def auction_filter_options(
         .distinct()
         .order_by(Auction.province, Auction.city)
     ).all()
-    states = db.scalars(
-        select(Auction.state)
-        .where(*scope, Auction.state.is_not(None))
-        .distinct()
-        .order_by(Auction.state)
-    ).all()
+    states = state_filter_options()
     return {
         "provinces": list(provinces),
         "cities": [{"city": city, "province": province} for city, province in city_rows],

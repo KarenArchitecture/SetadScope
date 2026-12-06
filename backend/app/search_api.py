@@ -6,14 +6,14 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from sqlalchemy import and_, case, func, or_, select, union_all
+from sqlalchemy import and_, case, false, func, or_, select, union_all
 from sqlalchemy.orm import Session
 
 from app.listing_types import LISTING_TYPES
 from app.services.date_normalization import persian_timestamp
 from app.db.session import get_db
 from app.excel_api import ExportProgress, excel_download, track_excel_export
-from app.services.listing_filters import announced_today, date_range
+from app.services.listing_filters import announced_today, date_range, normalize_state, state_condition, state_filter_options
 from setad_scope.collectors.auction_sources.registry import resolve_collection_group
 
 
@@ -52,6 +52,25 @@ SORT_COLUMNS = {
 }
 
 
+def listing_type_condition(columns, selected: list[str] | None):
+    """Filter auctions by selected categories and optionally include tenders."""
+    if selected is None:
+        return None
+    if "none" in selected:
+        return false()
+
+    selected_categories = [value for value in selected if value in AUCTION_CATEGORIES]
+    conditions = []
+    if selected_categories:
+        conditions.append(and_(
+            columns.record_type == "auction",
+            columns.category.in_(selected_categories),
+        ))
+    if "tender" in selected:
+        conditions.append(columns.record_type == "tender")
+    return or_(*conditions) if conditions else false()
+
+
 @dataclass
 class AdvancedSearchFilters:
     state: str | None = None
@@ -77,10 +96,7 @@ class AdvancedSearchFilters:
             ),
         ]
         if self.state:
-            conditions.append(
-                columns.state.in_(("PUBLISHED", "منتشر شده", "منتشرشده", "منتشر‌شده"))
-                if self.state == "PUBLISHED" else columns.state == self.state
-            )
+            conditions.append(state_condition(columns.state, self.state))
         if self.type_name:
             conditions.append(columns.type_name == self.type_name)
         if self.today_only:
@@ -147,6 +163,10 @@ def global_search(
     sort_by: str = Query("announcement_at"),
     prioritize_golestan: bool = False,
     sort_dir: Literal["asc", "desc"] = "desc",
+    listing_types: Annotated[
+        list[Literal["movable", "immovable", "rental", "minor", "clearance", "tender", "none"]] | None,
+        Query(),
+    ] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     advanced: AdvancedSearchFilters = Depends(),
@@ -164,6 +184,9 @@ def global_search(
 
     rows = _searchable_rows(search, source, province, city, category, status, matched_only, collection_group)
     filters = advanced.conditions(rows)
+    type_filter = listing_type_condition(rows.c, listing_types)
+    if type_filter is not None:
+        filters.append(type_filter)
     base = select(rows).where(*filters)
 
     # Tab counts stay meaningful when an auction-only category filter is active.
@@ -172,6 +195,9 @@ def global_search(
     if category is not None:
         summary_rows = _searchable_rows(search, source, province, city, None, status, matched_only, collection_group)
         summary_filters = advanced.conditions(summary_rows)
+        summary_type_filter = listing_type_condition(summary_rows.c, listing_types)
+        if summary_type_filter is not None:
+            summary_filters.append(summary_type_filter)
     summary_query = (
         select(summary_rows.c.record_type, func.count())
         .where(*summary_filters)
@@ -211,10 +237,7 @@ def global_search(
         .where(*scope, options.province.is_not(None), options.city.is_not(None))
         .distinct().order_by(options.province, options.city)
     ).all()
-    states = db.scalars(
-        select(options.state).where(*scope, options.state.is_not(None))
-        .distinct().order_by(options.state)
-    ).all()
+    states = state_filter_options()
     types = db.scalars(
         select(options.type_name).where(*scope, options.type_name.is_not(None))
         .distinct().order_by(options.type_name)
@@ -239,6 +262,7 @@ def global_search(
         else:
             item["source_label"] = SOURCE_LABELS.get(item["source"], item["source"])
         item["category_label"] = AUCTION_CATEGORIES.get(item["category"]) or item["type_name"] or "—"
+        item["state"] = normalize_state(item.get("state"))
         items.append(item)
 
     archive_counts = dict(db.execute(
@@ -303,6 +327,10 @@ def export_global_search(
     sort_by: str = Query("announcement_at"),
     prioritize_golestan: bool = False,
     sort_dir: Literal["asc", "desc"] = "desc",
+    listing_types: Annotated[
+        list[Literal["movable", "immovable", "rental", "minor", "clearance", "tender", "none"]] | None,
+        Query(),
+    ] = None,
     auction_categories: Annotated[list[Literal["movable", "immovable", "rental", "minor", "clearance"]] | None, Query()] = None,
     auction_group: Literal["all", "executive_agencies", "amval_tamliki"] = "all",
     recent_hours: Annotated[int | None, Query(ge=1, le=168)] = None,
@@ -334,6 +362,11 @@ def export_global_search(
                 raise HTTPException(status_code=422, detail="Unsupported selected record type")
             conditions.append((rows.c.record_type == record_type) & (rows.c.record_id == record_id))
         query = select(rows).where(or_(*conditions))
+        if kind != "all":
+            query = query.where(rows.c.record_type == kind)
+        type_filter = listing_type_condition(rows.c, listing_types)
+        if type_filter is not None:
+            query = query.where(type_filter)
     else:
         rows = _searchable_rows(
             search, source, province, city, category, status, matched_only, collection_group,
@@ -341,6 +374,9 @@ def export_global_search(
         query = select(rows).where(*advanced.conditions(rows))
         if kind != "all":
             query = query.where(rows.c.record_type == kind)
+        type_filter = listing_type_condition(rows.c, listing_types)
+        if type_filter is not None:
+            query = query.where(type_filter)
 
         if auction_categories or auction_group != "all":
             auction_conditions = []
@@ -388,7 +424,7 @@ def export_global_search(
                 row["base_total_price"],
                 row["trust_amount"],
                 "ریال" if row["money_unit"] == "IRR" else row["money_unit"] or "",
-                excel_safe("منتشر شده" if row["state"] == "PUBLISHED" else row["state"]),
+                excel_safe("منتشر شده" if normalize_state(row["state"]) == "PUBLISHED" else "نامعلوم"),
                 excel_safe(row["type_name"]),
                 persian_timestamp(row["documents_deadline_at"]),
             ]

@@ -118,6 +118,13 @@ export default function ListingTable({
 
       <div className="table-wrap">
         <table className="auction-table">
+          <colgroup>
+            {selectable && <col style={{ width: "42px" }} />}
+            {columns.map((column) => (
+              <col key={column.key} style={column.width ? { width: column.width } : undefined} />
+            ))}
+            <col style={{ width: "94px" }} />
+          </colgroup>
           <thead>
             <tr>
               {selectable && <th className="table-selection-cell">
@@ -133,7 +140,13 @@ export default function ListingTable({
               {columns.map((column) => {
                 const active = sortBy === column.sortKey;
                 return (
-                  <th key={column.key} className={column.key === "title" ? "table-title-column" : undefined}>
+                  <th
+                    key={column.key}
+                    className={[
+                      column.key === "title" ? "table-title-column" : "",
+                      column.className || "",
+                    ].filter(Boolean).join(" ")}
+                  >
                     {column.sortable ? (
                       <button
                         type="button"
