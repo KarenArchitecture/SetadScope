@@ -787,10 +787,8 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
 }
 .collection-action-card {
   display: grid;
-  grid-template-rows: 40px 18px;
   gap: 7px;
   width: 238px;
-  min-height: 88px;
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 13px;
@@ -805,7 +803,8 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
   white-space: nowrap;
 }
 .collection-action-card__last-updated {
-  display: block;
+  /* Keep the timestamp ready to display again when needed. */
+  display: none;
   width: 100%;
   min-width: 0;
   overflow: hidden;
@@ -872,4 +871,49 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
 .data-panel > .filters-panel .filters-panel__quick-actions > * {
   position: relative;
   pointer-events: auto;
+}
+
+/* Shared table sizing: keep long amounts intact and preserve a consistent cell rhythm. */
+.auction-table { table-layout: fixed; }
+.auction-table th,
+.auction-table td { vertical-align: middle; }
+.auction-table th.numeric-cell,
+.auction-table td.numeric-cell {
+  width: 170px;
+  min-width: 170px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  direction: ltr;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.auction-table .date-cell {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.auction-table .table-title-column { width: 17%; }
+.collection-progress__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.collection-progress__summary-counts { color: var(--text-secondary); }
+.collection-progress__summary-counts strong,
+.collection-progress__duration strong { color: var(--text-primary); font-weight: 850; }
+.collection-progress__duration {
+  margin: 7px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+@container (max-width: 770px) {
+  .auction-table th.numeric-cell,
+  .auction-table td.numeric-cell {
+    width: auto;
+    min-width: 0;
+  }
+  .auction-table colgroup { display: none; }
 }

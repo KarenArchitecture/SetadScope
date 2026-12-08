@@ -5,11 +5,13 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import String, cast, or_
+from sqlalchemy import String, cast, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app.db.models import Auction, IngestionRun
+from sqlalchemy import delete
+from app.services.retention import deadline_status, purge_expired
 from app.db.upsert import insert_for_session
 from app.services.date_normalization import parse_setad_datetime
 from app.services.ingestion import to_decimal
@@ -55,6 +57,54 @@ def _id(value):
     return str(value) if value is not None and value != "" else None
 
 
+def backfill_clearance_window_dates(db: Session) -> int:
+    """Repair announcement/deadline timestamps for already-imported Central Board cards."""
+    missing_date = or_(
+        Auction.site_show_start_at.is_(None),
+        Auction.publish_start_at.is_(None),
+        Auction.proposal_start.is_(None),
+        Auction.proposal_deadline.is_(None),
+        Auction.site_show_end_at.is_(None),
+    )
+    rows = db.scalars(
+        select(Auction).where(Auction.category == "clearance", missing_date)
+    ).all()
+    updated_rows = 0
+    for row in rows:
+        record = _dict(row.raw_payload)
+        if not record:
+            continue
+        date_start = parse_setad_datetime(
+            str(record.get("jalaliFromProposalDate") or "").replace(" - ", " ")
+        )
+        date_deadline = parse_setad_datetime(
+            str(record.get("jalaliSendDeadlineDate") or "").replace(" - ", " ")
+        )
+        document_deadline = parse_setad_datetime(
+            str(record.get("jalaliDocumentDeadlineDate") or "").replace(" - ", " ")
+        )
+        source_created = _date(record, "insertDate")
+        announcement = date_start or source_created
+        values = {
+            "site_show_start_at": announcement,
+            "publish_start_at": announcement,
+            "proposal_start": date_start,
+            "proposal_deadline": date_deadline,
+            "site_show_end_at": date_deadline,
+            "document_deadline": document_deadline,
+        }
+        changed = False
+        for field, value in values.items():
+            if getattr(row, field) is None and value is not None:
+                setattr(row, field, value)
+                changed = True
+        if changed:
+            updated_rows += 1
+    if updated_rows:
+        db.commit()
+    return updated_rows
+
+
 def project_auction(
     record: dict,
     category: str,
@@ -77,6 +127,10 @@ def project_auction(
         auction = record
 
     if category == "clearance":
+        # Keep the two public Central Board feeds isolated from other tag families.
+        expected_tag_code = "343" if group == "executive_agencies" else "342"
+        if record.get("tagCode") is not None and str(record["tagCode"]) != expected_tag_code:
+            return None, "invalid"
         # cartId identifies each central-board card, even if cards share a number.
         record_id = _id(record.get("cartId") or record.get("ticketId"))
     else:
@@ -142,6 +196,7 @@ def project_auction(
     else:
         price = record.get("basePrice")
         price_type = "clearance_base"
+        # The captured Central Board card payloads do not expose a deposit field.
         trust_amount = None
         asset_type = record.get("categoryName")
 
@@ -154,24 +209,31 @@ def project_auction(
     )
 
     if category == "clearance":
+        # Central Board exposes a proposal window rather than a separate
+        # publication timestamp: its start is the best available announcement
+        # date, and its end is the proposal deadline.
         date_start = parse_setad_datetime(str(record.get("jalaliFromProposalDate") or "").replace(" - ", " "))
         date_deadline = parse_setad_datetime(str(record.get("jalaliSendDeadlineDate") or "").replace(" - ", " "))
         doc_deadline = parse_setad_datetime(str(record.get("jalaliDocumentDeadlineDate") or "").replace(" - ", " "))
-        announce = _date(record, "insertDate")
+        source_created = _date(record, "insertDate")
+        announce = date_start or source_created
         last_modify = parse_setad_datetime(str(record.get("jalaliLastEditDate") or "").replace(" - ", " "))
         auction_no = _id(record.get("number"))
         auction_id = _id(record.get("tableId"))
-        state = _id(record.get("aucState"))
+        # The verified public Central Board state 1116 is displayed by Setad as
+        # "منتشر شده". Keep the original numeric code in raw_payload for audit.
+        state = "PUBLISHED" if str(record.get("aucState")) == "1116" else _id(record.get("aucState"))
         source_url = (
             "https://fe.setadiran.ir/centralboard/?tagCode=342&selectedOrganization=5315&boardCode=3"
             if group == "amval_tamliki"
-            else "https://fe.setadiran.ir/centralboard/?tagCode=341,343&notOrgId=5315&boardCode=3"
+            else "https://fe.setadiran.ir/centralboard/?tagCode=343&boardCode=3"
         )
     else:
         date_start = _date(auction, "fromProposalDate")
         date_deadline = _date(auction, "toProposalDate")
         doc_deadline = _date(auction, "receiptDocumentDate")
         announce = _date(auction, "fromSiteShowDate")
+        source_created = _date(auction, "createDate")
         last_modify = _date(auction, "lastModifyDate")
         auction_no = _id(auction.get("auctionNo"))
         auction_id = _id(auction.get("id"))
@@ -210,7 +272,7 @@ def project_auction(
         "opened_at": _date(auction, "openedDate") if category != "clearance" else None,
         "opening_at": _date(auction, "openingDate") if category != "clearance" else None,
         "last_modify_at": last_modify,
-        "source_created_at": _date(auction, "createDate") if category != "clearance" else announce,
+        "source_created_at": source_created,
         "trust_opened_at": _date(auction, "trustOpenedDate") if category != "clearance" else None,
         "base_total_price": to_decimal(price),
         "trust_amount": to_decimal(trust_amount),
@@ -245,6 +307,9 @@ def import_auction_pages(
         "unchanged": 0,
         "skipped_missing_id": 0,
         "skipped_invalid_record": 0,
+        "skipped_expired": 0,
+        "skipped_unknown_deadline": 0,
+        "unknown_publication": 0,
     }
     # Keep the legacy constructor shape for downstream source-contract checks;
     # assign the new scope explicitly before the run is persisted.
@@ -268,8 +333,20 @@ def import_auction_pages(
                 if item is None:
                     totals["skipped_missing_id" if status == "missing_id" else "skipped_invalid_record"] += 1
                     continue
-                if publication_filter is not None and not publication_filter(item["site_show_start_at"] or item["publish_start_at"]):
+                deadline = deadline_status(item["proposal_deadline"])
+                if deadline != "active":
+                    if deadline == "expired":
+                        totals["skipped_expired"] += 1
+                        db.execute(delete(Auction).where(Auction.collection_group == item["collection_group"], Auction.source == item["source"], Auction.source_party_id == item["source_party_id"]))
+                    else:
+                        totals["skipped_unknown_deadline"] += 1
                     continue
+                if publication_filter is not None:
+                    publication = item["site_show_start_at"] or item["publish_start_at"]
+                    if publication is None:
+                        totals["unknown_publication"] += 1
+                    if not publication_filter(publication):
+                        continue
                 if known_auction_ids is not None:
                     identity = (item["source"], item["source_party_id"])
                     if identity in known_auction_ids:
@@ -316,6 +393,7 @@ def import_auction_pages(
                 db.commit()
             if progress_callback:
                 progress_callback({"pages_completed": i, "total_pages": len(paths), **totals})
+        purge_expired(db)
         run = db.get(IngestionRun, run_id)
         run.status = "failed" if incomplete_reason else "success"
         run.error = incomplete_reason
@@ -323,6 +401,8 @@ def import_auction_pages(
         run.fetched = totals["fetched"]
         run.matched = totals["matched"]
         run.stored = totals["stored"]
+        run.skipped_expired = totals["skipped_expired"]
+        run.skipped_unknown_deadline = totals["skipped_unknown_deadline"]
         db.commit()
         return totals
     except Exception as exc:

@@ -1,5 +1,5 @@
 """Types available in the unified notice index and their SQL projections."""
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from sqlalchemy import DateTime, Numeric, String, Text, cast, func, literal, select
@@ -8,9 +8,9 @@ from sqlalchemy.sql import Select
 from app.db.models import Auction, Tender
 
 
-def auction_rows(record_type: str = "auction") -> Select:
+def auction_rows() -> Select:
     return select(
-        literal(record_type).label("record_type"),
+        literal("auction").label("record_type"),
         Auction.id.label("record_id"),
         Auction.source.label("source"),
         Auction.collection_group.label("collection_group"),
@@ -28,11 +28,13 @@ def auction_rows(record_type: str = "auction") -> Select:
         cast(Auction.state, Text).label("state"),
         func.coalesce(Auction.site_show_start_at, Auction.publish_start_at).label("announcement_at"),
         Auction.proposal_deadline.label("deadline_at"),
-        cast(literal(None), DateTime(timezone=True)).label("documents_deadline_at"),
+        Auction.document_deadline.label("documents_deadline_at"),
         Auction.base_total_price.label("base_total_price"),
+        Auction.trust_amount.label("trust_amount"),
         Auction.money_unit.label("money_unit"),
         Auction.has_keyword_match.label("has_keyword_match"),
-    ).where(Auction.category == "clearance" if record_type == "clearance" else Auction.category.is_distinct_from("clearance"))
+        Auction.auction_id.label("auction_id"),
+    )
 
 
 def tender_rows() -> Select:
@@ -53,8 +55,10 @@ def tender_rows() -> Select:
         Tender.proposal_deadline_at.label("deadline_at"),
         Tender.documents_deadline_at.label("documents_deadline_at"),
         literal(None, type_=Numeric(24, 2)).label("base_total_price"),
+        literal(None, type_=Numeric(24, 2)).label("trust_amount"),
         literal(None, type_=String(30)).label("money_unit"),
         Tender.has_keyword_match.label("has_keyword_match"),
+        cast(literal(None), String(120)).label("auction_id"),
     )
 
 
@@ -92,9 +96,3 @@ LISTING_TYPES = {
         Tender.city,
     )),
 }
-
-
-LISTING_TYPES["clearance"] = replace(
-    LISTING_TYPES["auction"], count_key="clearance", label="حراج",
-    project=lambda: auction_rows("clearance"),
-)

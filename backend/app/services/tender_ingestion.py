@@ -16,6 +16,8 @@ from app.db.upsert import insert_for_session
 from sqlalchemy.orm import Session
 
 from app.db.models import IngestionRun, Tender
+from sqlalchemy import delete
+from app.services.retention import deadline_status, purge_expired
 from app.services.date_normalization import parse_setad_datetime
 from app.services.keyword_matching import matched_keywords
 from app.services.keyword_settings import configured_keywords
@@ -91,6 +93,8 @@ def import_tender_pages(db: Session, paths: list[Path], progress_callback=None, 
         "unchanged": 0,
         "skipped_missing_id": 0,
         "skipped_invalid_record": 0,
+        "skipped_expired": 0,
+        "skipped_unknown_deadline": 0,
     }
 
     run = IngestionRun(status="running", kind="tenders", category=None)
@@ -118,6 +122,14 @@ def import_tender_pages(db: Session, paths: list[Path], progress_callback=None, 
                         totals["skipped_invalid_record"] += 1
                     continue
 
+                deadline = deadline_status(item["proposal_deadline_at"])
+                if deadline != "active":
+                    if deadline == "expired":
+                        totals["skipped_expired"] += 1
+                        db.execute(delete(Tender).where(Tender.source == item["source"], Tender.source_tender_id == item["source_tender_id"]))
+                    else:
+                        totals["skipped_unknown_deadline"] += 1
+                    continue
                 if publication_filter is not None and not publication_filter(item["public_notification_at"]):
                     continue
                 if known_tender_ids is not None:
@@ -162,12 +174,15 @@ def import_tender_pages(db: Session, paths: list[Path], progress_callback=None, 
                     **totals,
                 })
 
+        purge_expired(db)
         run = db.get(IngestionRun, run_id)
         run.status = "success"
         run.finished_at = datetime.now(timezone.utc)
         run.fetched = totals["fetched"]
         run.matched = totals["matched"]
         run.stored = totals["stored"]
+        run.skipped_expired = totals["skipped_expired"]
+        run.skipped_unknown_deadline = totals["skipped_unknown_deadline"]
         db.commit()
         return totals
     except Exception as exc:

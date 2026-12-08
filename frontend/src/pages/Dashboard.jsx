@@ -29,6 +29,7 @@ import ExcelExportButton from "../components/ExcelExportButton";
 import FiltersPanel from "../components/FiltersPanel";
 import useListingFilters from "../hooks/useListingFilters";
 import { notifyToast } from "../utils/toast";
+import { announceCollectionFinished, COLLECTION_FINISHED_EVENT, formatElapsedDuration } from "../utils/collection";
 import "./Dashboard.css";
 import "../styles/redesign.css";
 
@@ -42,13 +43,12 @@ const AUCTION_CATEGORIES = [
   { key: "movable", label: "منقول" },
   { key: "immovable", label: "غیرمنقول" },
   { key: "rental", label: "اجاره" },
+  { key: "clearance", label: "حراج" },
   { key: "minor", label: "جزئی" },
 ];
 const AUCTION_CATEGORY_KEYS = AUCTION_CATEGORIES.map(({ key }) => key);
-const CLEARANCE_CATEGORIES = ["clearance"];
 const CATEGORY_LABELS = {
   ...Object.fromEntries(AUCTION_CATEGORIES.map(({ key, label }) => [key, label])),
-  clearance: "حراج",
 };
 const GROUP_LABELS = {
   ...Object.fromEntries(AUCTION_GROUPS.map(({ key, label }) => [key, label])),
@@ -57,7 +57,7 @@ const GROUP_LABELS = {
 const dismissedRuns = new Map();
 const ACTIVE_STATES = new Set(["collecting", "importing", "running"]);
 function displayState(value) {
-  return value === "PUBLISHED" ? "منتشر شده" : value || "نامشخص";
+  return value === "PUBLISHED" ? "منتشر شده" : "نامعلوم";
 }
 
 function formatNumber(value) {
@@ -189,18 +189,27 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
   const panelLabel = kind === "tenders" ? "فرآیند مناقصه‌ها"
     : [kind === "clearance" ? "فرآیند حراج" : "فرآیند مزایده‌ها", CATEGORY_LABELS[category], ownerLabel]
         .filter(Boolean).join(" · ");
+  const duration = formatElapsedDuration(state);
+  const storedCount = state.records_stored ?? state.totals?.stored ?? 0;
+  const fetchedCount = state.records_fetched ?? state.totals?.fetched ?? 0;
+  const pagesRead = state.pages_read ?? state.pages_completed;
 
   if (state.status === "completed") {
-    const stored = state.records_stored ?? state.totals?.stored ?? 0;
     return (
       <section className="collection-progress">
         <div className="collection-progress__summary" role="status">
           <CheckCircle2 size={16} />
-          {panelLabel} · {state.strategy === "incremental"
-            ? (stored ? formatNumber(stored) + " آگهی جدید ذخیره شد" : "آگهی جدیدی پیدا نشد")
-            : formatNumber(stored) + " آگهی اضافه یا به‌روزرسانی شد"}
-          {state.pages_read != null && " · " + formatNumber(state.pages_read) + " صفحه خوانده شد"}
+          <span>{panelLabel} · {state.strategy === "incremental"
+            ? "جمع‌آوری آگهی‌های جدید تمام شد"
+            : "جمع‌آوری با موفقیت انجام شد"}</span>
+          <span className="collection-progress__summary-counts">
+            <strong>{formatNumber(storedCount)}</strong> آگهی ذخیره‌شده
+            {" · "}
+            <strong>{formatNumber(fetchedCount)}</strong> رکورد دریافت‌شده
+            {pagesRead != null && <> · <strong>{formatNumber(pagesRead)}</strong> صفحه خوانده‌شده</>}
+          </span>
         </div>
+        {duration && <p className="collection-progress__duration">مدت عملیات: <strong>{duration}</strong></p>}
         <button type="button" className="collection-progress__dismiss" aria-label="بستن وضعیت جمع‌آوری" onClick={onDismiss}>
           <X size={14} />
         </button>
@@ -221,7 +230,7 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
           <strong>{statusLabel}</strong>
           {state.strategy && <span className="eyebrow">
             روش اجرا: {{ incremental: "فقط آگهی‌های جدید", full: "اسکن کامل",
-              recent: "۲۴ ساعت اخیر", custom: "بازه دلخواه" }[state.strategy]}
+              recent: "۲۴ ساعت اخیر", weekly: "هفتهٔ اخیر", custom: "بازه دلخواه" }[state.strategy]}
           </span>}
         </div>
         <span className="collection-progress__percent">
@@ -280,6 +289,7 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
           waiting ? "دریافت اطلاعات به‌صورت مرحله‌ای ادامه دارد." : state.message
         )}
       </p>
+      {finished && duration && <p className="collection-progress__duration">مدت عملیات: <strong>{duration}</strong></p>}
       {!isBatch && state.status === "failed" && state.resumable && onRetry && (
         <div className="collection-progress__resume">
           <p>
@@ -316,6 +326,8 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
               <strong>{formatNumber((state.records_fetched || 0) +
                 (active ? state.current_records_fetched || 0 : 0))}</strong> رکورد دریافت‌شده
             </span>
+            <span><strong>{formatNumber(state.records_stored || 0)}</strong> آگهی ذخیره‌شده</span>
+            {state.pages_read != null && <span><strong>{formatNumber(state.pages_read)}</strong> صفحه خوانده‌شده</span>}
             {active && state.current_source_key && (
               <>
                 <span>
@@ -374,7 +386,6 @@ function CollectionProgress({ state, kind, category, onDismiss, onStop, onRetry,
 }
 
 function AuctionScopeFilters({
-  isClearance,
   collectionGroup,
   category,
   onGroupChange,
@@ -415,7 +426,7 @@ function AuctionScopeFilters({
           ))}
         </div>
       </div>
-      {!isClearance && (
+      {(
         <div className="auction-scope__row">
           <div className="auction-scope__description">
             <h3 id="auction-scope-category">نوع مزایده</h3>
@@ -612,21 +623,22 @@ export function DetailModal({ record, kind, loading, onClose }) {
 
 export default function Dashboard({ kind }) {
   const isTender = kind === "tenders";
-  const isClearance = kind === "clearance";
   const apiKind = isTender ? "tenders" : "auctions";
-  const pageTitle = isTender ? "پایش مناقصه‌ها" : isClearance ? "پایش حراج‌ها" : "پایش مزایده‌ها";
+  const pageTitle = isTender ? "پایش مناقصه‌ها" : "پایش مزایده‌ها";
   const [collectionGroup, setCollectionGroup] = useState("executive_agencies");
-  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [selectedCategory, setSelectedCategory] = useState(() =>
+    window.location.pathname === "/clearance" ? "clearance" : "all",
+  );
   const [refreshTarget, setRefreshTarget] = useState(null);
   const categoryScopeKey = refreshTarget?.key;
-  const auctionCategory = isClearance ? "clearance" : selectedCategory;
+  const auctionCategory = selectedCategory;
   const scopedCategories = useMemo(() => {
     if (auctionCategory === "all") return AUCTION_CATEGORY_KEYS;
-    return auctionCategory === "clearance" ? CLEARANCE_CATEGORIES : [auctionCategory];
+    return [auctionCategory];
   }, [auctionCategory]);
   const effectiveCollectionGroup = collectionGroup;
-  const collectionScopeKey = isClearance ? "clearance" : kind;
-  const collectionLabel = isTender ? "مناقصه‌ها" : isClearance ? "حراج‌ها" : "مزایده‌ها";
+  const collectionScopeKey = kind;
+  const collectionLabel = isTender ? "مناقصه‌ها" : "مزایده‌ها";
   const auctionScope = useMemo(
     () => ({
       category: "all",
@@ -720,6 +732,15 @@ export default function Dashboard({ kind }) {
   }, [loadPage]);
 
   useEffect(() => {
+    const refreshAfterCollection = () => {
+      setPage(1);
+      void loadPage(1);
+    };
+    window.addEventListener(COLLECTION_FINISHED_EVENT, refreshAfterCollection);
+    return () => window.removeEventListener(COLLECTION_FINISHED_EVENT, refreshAfterCollection);
+  }, [loadPage]);
+
+  useEffect(() => {
     let cancelled = false;
     const targets = collectionTargets.current;
     if (!targets.has(collectionScopeKey)) {
@@ -746,7 +767,7 @@ export default function Dashboard({ kind }) {
         entry.state = nextState;
         entry.needsRefresh = false;
         setCollectionStatesByScope((current) => ({ ...current, [scopeKey]: nextState }));
-        const finished = ["completed", "completed_with_errors", "failed"].includes(nextState.status);
+        const finished = ["completed", "completed_with_errors", "failed", "cancelled"].includes(nextState.status);
         if (wasActive && finished) {
           const stored = formatNumber(nextState.records_stored || nextState.totals?.stored || 0);
           const message = nextState.kind === "auction_batch"
@@ -759,9 +780,8 @@ export default function Dashboard({ kind }) {
             message,
             { duration: 5500 },
           );
-          if ((scopeKey === collectionScopeKey || entry.category) &&
-              (nextState.status !== "failed" || nextState.records_stored > 0)) {
-            await loadPage(1);
+          if (scopeKey === collectionScopeKey || entry.category) {
+            announceCollectionFinished(nextState);
           }
         }
       } catch {
@@ -961,6 +981,7 @@ export default function Dashboard({ kind }) {
         sortable: true,
         sortKey: "base_total_price",
         className: "numeric-cell",
+        width: "170px",
         render: (item) => formatNumber(item.base_total_price),
       },
       {
@@ -1099,8 +1120,7 @@ export default function Dashboard({ kind }) {
 
   async function handleRefreshCategory(category) {
     if (collectionRunning || collectionStarting || refreshingCategory) return;
-    const categories = isClearance ? CLEARANCE_CATEGORIES
-      : category === "group" || category === "all" ? AUCTION_CATEGORY_KEYS : [category];
+    const categories = category === "group" || category === "all" ? AUCTION_CATEGORY_KEYS : [category];
     const key = "category:" + collectionGroup + ":" + categories.join(",");
     if (collectionTargets.current.get(key)?.pendingStart) return;
     const entry = {
@@ -1228,7 +1248,6 @@ export default function Dashboard({ kind }) {
 
         {!isTender && (
           <AuctionScopeFilters
-            isClearance={isClearance}
             collectionGroup={collectionGroup}
             category={selectedCategory}
             onGroupChange={handleCollectionGroupChange}
@@ -1286,7 +1305,7 @@ export default function Dashboard({ kind }) {
           title={
             isTender
               ? "فهرست مناقصه‌ها"
-              : isClearance
+              : auctionCategory === "clearance"
                 ? collectionGroup === "all"
                   ? "فهرست حراج‌های دو مجموعه"
                   : "فهرست حراج " + GROUP_LABELS[collectionGroup]
@@ -1316,7 +1335,7 @@ export default function Dashboard({ kind }) {
           searchPlaceholder={
             isTender
               ? "جست‌وجو در عنوان، شماره، سازمان یا شرح مناقصه..."
-              : isClearance
+              : auctionCategory === "clearance"
                 ? "جست‌وجو در عنوان، سازمان، شهر یا شماره حراج..."
                 : "جست‌وجو در عنوان، سازمان، شهر یا شماره مزایده..."
           }

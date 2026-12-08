@@ -11,6 +11,8 @@ from app.db.upsert import insert_for_session
 from sqlalchemy.orm import Session
 
 from app.db.models import Auction, IngestionRun
+from sqlalchemy import delete
+from app.services.retention import deadline_status, purge_expired
 from app.services.keyword_matching import matched_keywords
 from app.services.keyword_settings import configured_keywords
 from app.services.date_normalization import parse_setad_datetime
@@ -122,6 +124,12 @@ def import_pages(
                 item, status = project_record(record, now, keywords=active_keywords)
                 if item is None:
                     continue
+                deadline = deadline_status(item["proposal_deadline"], now)
+                if deadline != "active":
+                    totals["skipped_expired" if deadline == "expired" else "skipped_unknown_deadline"] += 1
+                    if deadline == "expired":
+                        db.execute(delete(Auction).where(Auction.collection_group == "executive_agencies", Auction.source == item["source"], Auction.source_party_id == item["source_party_id"]))
+                    continue
                 totals["matched"] += 1
                 statement = insert_for_session(db, Auction).values(**item)
                 statement = statement.on_conflict_do_update(
@@ -137,6 +145,7 @@ def import_pages(
                     "total_pages": total_pages,
                     **totals,
                 })
+        purge_expired(db, now)
         for key, value in totals.items():
             setattr(run, key, value)
         run.status = "success"

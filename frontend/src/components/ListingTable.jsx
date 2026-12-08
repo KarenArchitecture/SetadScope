@@ -12,8 +12,19 @@ function openSetadAuction(item) {
 }
 
 function supportsSetadAuctionDetails(item) {
+  if (item.record_type === "tender") return false;
+
+  if (item.category === "clearance") {
+    const clearanceSourceByGroup = {
+      executive_agencies: "setad_clearance_executive_agencies",
+      amval_tamliki: "setad_clearance_amval_tamliki",
+    };
+    return item.source === clearanceSourceByGroup[item.collection_group]
+      && /^\d+$/.test(String(item.item_reference_no || ""));
+  }
+
   return item.collection_group === "executive_agencies"
-    && item.category !== "clearance"
+    && ["setad_main_estate", "setad_immovable", "setad_rental", "setad_minor"].includes(item.source)
     && Boolean(item.auction_id);
 }
 
@@ -107,6 +118,13 @@ export default function ListingTable({
 
       <div className="table-wrap">
         <table className="auction-table">
+          <colgroup>
+            {selectable && <col style={{ width: "42px" }} />}
+            {columns.map((column) => (
+              <col key={column.key} style={column.width ? { width: column.width } : undefined} />
+            ))}
+            <col style={{ width: "94px" }} />
+          </colgroup>
           <thead>
             <tr>
               {selectable && <th className="table-selection-cell">
@@ -122,7 +140,13 @@ export default function ListingTable({
               {columns.map((column) => {
                 const active = sortBy === column.sortKey;
                 return (
-                  <th key={column.key} className={column.key === "title" ? "table-title-column" : undefined}>
+                  <th
+                    key={column.key}
+                    className={[
+                      column.key === "title" ? "table-title-column" : "",
+                      column.className || "",
+                    ].filter(Boolean).join(" ")}
+                  >
                     {column.sortable ? (
                       <button
                         type="button"

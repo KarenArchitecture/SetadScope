@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search as SearchIcon } from "lucide-react";
 import ListingStats from "../components/ListingStats";
 import ListingTable from "../components/ListingTable";
+import ListingTypeMultiSelect from "../components/ListingTypeMultiSelect";
 import ExcelExportButton from "../components/ExcelExportButton";
 import FiltersPanel from "../components/FiltersPanel";
 import useListingFilters from "../hooks/useListingFilters";
 import { notifyToast } from "../utils/toast";
+import { COLLECTION_FINISHED_EVENT } from "../utils/collection";
 import { defaultListing, listingByKey, listingTypes } from "../listingTypes";
 import { getGlobalSearch, listingQueryParams } from "../services/api";
 import "./Dashboard.css";
@@ -47,7 +49,7 @@ function remainingTime(value) {
 }
 
 function displayState(value) {
-  return value === "PUBLISHED" ? "منتشر شده" : (value || "نامشخص");
+  return value === "PUBLISHED" ? "منتشر شده" : "نامعلوم";
 }
 
 function TypeBadge({ kind, label }) {
@@ -63,6 +65,11 @@ function TypeBadge({ kind, label }) {
 export default function GlobalSearchPage({ query, onQueryChange }) {
   const [searchInput, setSearchInput] = useState(query);
   const [kind, setKind] = useState("all");
+  const [listingTypeSelection, setListingTypeSelection] = useState(null);
+  const listingTypeParams = useMemo(() => {
+    if (kind === "tender" || listingTypeSelection === null) return {};
+    return { listing_types: listingTypeSelection.length ? listingTypeSelection : ["none"] };
+  }, [kind, listingTypeSelection]);
   const [sortBy, setSortBy] = useState("announcement_at");
   const [prioritizeGolestan, setPrioritizeGolestan] = useState(false);
   const [sortDir, setSortDir] = useState("desc");
@@ -95,6 +102,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       const data = await getGlobalSearch({
         search: query,
         kind,
+        ...listingTypeParams,
         ...filterParams,
         sortBy,
         sortDir,
@@ -114,10 +122,19 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
     } finally {
       if (requestId === lastRequestId.current) setLoading(false);
     }
-  }, [query, kind, filterParams, sortBy, sortDir, pageSize, prioritizeGolestan]);
+  }, [query, kind, listingTypeParams, filterParams, sortBy, sortDir, pageSize, prioritizeGolestan]);
 
   useEffect(() => {
     loadPage(1);
+  }, [loadPage]);
+
+  useEffect(() => {
+    const refreshAfterCollection = () => {
+      setPage(1);
+      void loadPage(1);
+    };
+    window.addEventListener(COLLECTION_FINISHED_EVENT, refreshAfterCollection);
+    return () => window.removeEventListener(COLLECTION_FINISHED_EVENT, refreshAfterCollection);
   }, [loadPage]);
 
   const columns = useMemo(() => [
@@ -126,6 +143,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       label: "عنوان معامله",
       sortable: true,
       sortKey: "title",
+      width: "16%",
       render: (item) => (
         <div className="auction-title-cell global-result-title">
           <strong>{item.title || "بدون عنوان"}</strong>
@@ -141,6 +159,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       label: "نوع معامله",
       sortable: true,
       sortKey: "record_type",
+      width: "5%",
       render: (item) => <TypeBadge kind={item.record_type} label={item.record_type_label} />,
     },
     {
@@ -148,6 +167,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       label: "دسته / نوع فراخوان",
       sortable: true,
       sortKey: "category",
+      width: "5%",
       render: (item) => item.category_label,
     },
     {
@@ -155,6 +175,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       label: "منبع",
       sortable: true,
       sortKey: "source",
+      width: "7%",
       render: (item) => <span className="global-result-source">{item.source_label}</span>,
     },
     {
@@ -162,15 +183,28 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       label: "سازمان برگزارکننده",
       sortable: true,
       sortKey: "organization",
+      width: "7.5%",
     },
-    { key: "province", label: "استان", sortable: true, sortKey: "province" },
-    { key: "city", label: "شهر", sortable: true, sortKey: "city" },
+    { key: "city", label: "شهر", sortable: true, sortKey: "city", width: "4.5%" },
+    { key: "province", label: "استان", sortable: true, sortKey: "province", width: "4.5%" },
+    ...(!activeType || activeType.key !== "tender" ? [{
+      key: "base_total_price",
+      label: "مبلغ پایه",
+      sortable: true,
+      sortKey: "base_total_price",
+      className: "numeric-cell",
+      width: "170px",
+      render: (item) => item.base_total_price == null
+        ? "—"
+        : formatNumber(item.base_total_price) + (item.money_unit === "IRR" ? " ریال" : ""),
+    }] : []),
     {
       key: "announcement_at",
       label: "تاریخ اعلام",
       sortable: true,
       sortKey: "announcement_at",
       className: "date-cell",
+      width: "100px",
       render: (item) => formatDate(item.announcement_at),
     },
     ...((!activeType || activeType.showDocumentsDeadline) ? [{
@@ -179,6 +213,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       sortable: true,
       sortKey: "documents_deadline_at",
       className: "date-cell",
+      width: "100px",
       render: (item) => formatDate(item.documents_deadline_at),
     }] : []),
     {
@@ -186,6 +221,8 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       label: "مهلت پیشنهاد",
       sortable: true,
       sortKey: "deadline_at",
+      className: "date-cell",
+      width: "120px",
       render: (item) => (
         <div className="deadline-cell">
           <strong>{remainingTime(item.deadline_at)}</strong>
@@ -194,20 +231,11 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       ),
     },
     {
-      key: "base_total_price",
-      label: "مبلغ پایه",
-      sortable: true,
-      sortKey: "base_total_price",
-      className: "numeric-cell",
-      render: (item) => item.base_total_price == null
-        ? "—"
-        : formatNumber(item.base_total_price) + (item.money_unit === "IRR" ? " ریال" : ""),
-    },
-    {
       key: "state",
       label: "وضعیت",
       sortable: true,
       sortKey: "state",
+      width: "75px",
       render: (item) => (
         <span className={"state-pill " + (item.state === "PUBLISHED" ? "state-pill--published" : "")}>
           {displayState(item.state)}
@@ -273,6 +301,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
     search: query,
     kind,
     ...filterParams,
+    ...listingTypeParams,
     sort_by: sortBy,
     sort_dir: sortDir,
     prioritize_golestan: prioritizeGolestan,
@@ -354,6 +383,17 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
                   <span className="table-selection-count">{formatNumber(selectedRows.length)} ردیف انتخاب شده</span>
                   {hasSelectionOutsidePage && <button type="button" className="table-selection-clear" onClick={() => setSelectedRows([])}>پاک کردن همهٔ انتخاب‌ها</button>}
                 </>}
+                {kind !== "tender" && (
+                  <ListingTypeMultiSelect
+                    kind={kind}
+                    categories={result.filter_options?.categories || []}
+                    value={listingTypeSelection}
+                    onChange={(next) => {
+                      setListingTypeSelection(next);
+                      setPage(1);
+                    }}
+                  />
+                )}
                 <ExcelExportButton
                   href={exportHref}
                   method={selectedExportBody ? "POST" : "GET"}

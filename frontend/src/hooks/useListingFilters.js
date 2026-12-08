@@ -4,7 +4,6 @@ const EMPTY_FILTERS = {
   collection_group: "",
   province: "",
   city: "",
-  status: "active",
   state: "",
   type_name: "",
   announcement_from: "",
@@ -17,7 +16,7 @@ const EMPTY_FILTERS = {
   price_max: "",
 };
 
-const isActive = ([key, value]) => value !== "" && !(key === "status" && value === "all");
+const isActive = ([, value]) => value !== "";
 
 export default function useListingFilters(onError, initiallyMatched = false) {
   const [draft, setDraft] = useState(EMPTY_FILTERS);

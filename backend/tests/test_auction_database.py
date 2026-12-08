@@ -7,6 +7,10 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from datetime import datetime as RealDateTime, timedelta as RealDelta, timezone as RealTimezone
+
+FUTURE_DEADLINE = (RealDateTime.now(RealTimezone.utc) + RealDelta(days=30)).strftime("%Y/%m/%d %H:%M:%S")
+FUTURE_TIMESTAMP = RealDateTime.now(RealTimezone.utc) + RealDelta(days=30)
 
 import pytest
 
@@ -30,7 +34,7 @@ ROWS = {
             "auction": {
                 "id": 81001, "auctionNo": 1105001,
                 "title": "فروش چوب درخت",
-                "toProposalDate": "1405/09/18 13:00:00",
+                "toProposalDate": FUTURE_DEADLINE,
                 "auctioneer": {"name": "سازمان آزمایشی"},
             },
         }
@@ -40,7 +44,7 @@ ROWS = {
         "city": {"name": "ری", "province": {"name": "تهران"}},
         "auction": {
             "id": 81002, "auctionNo": 2205001, "title": "فروش ملک آزمایشی",
-            "toProposalDate": "1405/09/19 14:00:00",
+            "toProposalDate": FUTURE_DEADLINE,
             "auctioneer": {"name": "سازمان آزمایشی"},
         },
     },
@@ -50,7 +54,7 @@ ROWS = {
         "rentalItemNo": 5105095363000018,
         "auction": {
             "id": 81003, "auctionNo": 3305001, "title": "اجاره سه مغازه",
-            "toProposalDate": "1405/09/26 19:00:00",
+            "toProposalDate": FUTURE_DEADLINE,
             "auctioneer": {"name": "سازمان آزمایشی"},
         },
     },
@@ -58,14 +62,14 @@ ROWS = {
         "id": 73000004, "auctionNo": 4405001,
         "title": "اموال مازاد آزمایشی", "totalBasePrice": 1100,
         "auctioneer": {"name": "سازمان آزمایشی"},
-        "toProposalDate": "1405/09/01 13:00:00",
+        "toProposalDate": FUTURE_DEADLINE,
     },
     "clearance": {
         "cartId": 73000005, "tableId": 9500, "number": 3105001053005896,
         "title": "حراج کتری برقی", "basePrice": 9000000,
         "orgName": "اداره کل منابع طبیعی",
         "provinceName": "کرمان", "cityName": "کرمان",
-        "jalaliSendDeadlineDate": "1405/09/01 - 19:00",
+        "jalaliSendDeadlineDate": FUTURE_DEADLINE,
         "jalaliFromProposalDate": "1405/09/01 - 08:00",
     },
 }
@@ -193,7 +197,7 @@ def test_same_source_identity_is_isolated_between_collection_groups(tmp_path):
                 "id": 819991,
                 "auctionNo": "GROUP-A-991",
                 "title": "فروش چوب آزمایشی برای تفکیک مجموعه",
-                "toProposalDate": "1405/10/10 13:00:00",
+                "toProposalDate": FUTURE_DEADLINE,
                 "auctioneer": {"name": "سازمان آزمایشی"},
             },
         }
@@ -281,9 +285,10 @@ def test_same_source_identity_is_isolated_between_collection_groups(tmp_path):
             assert export.status_code == 200
             sheet = load_workbook(BytesIO(export.content)).active
             headers = [cell.value for cell in sheet[1]]
-            assert "مجموعه" in headers
-            group_column = headers.index("مجموعه") + 1
-            assert sheet.cell(row=2, column=group_column).value == "سازمان اموال تملیکی"
+            assert "مجموعه" not in headers
+            assert headers[0] == "شماره مزایده / حراج"
+            assert sheet.max_row == 2
+            assert sheet.cell(row=2, column=1).value == "GROUP-A-991"
         finally:
             db.execute(delete(Auction).where(Auction.source_party_id == source_id))
             db.commit()
@@ -315,7 +320,7 @@ def test_saved_keyword_settings_affect_next_auction_import(tmp_path):
                 "id": 73000099,
                 "title": "فروش آلومینیوم",
                 "baseTotalPrice": 2500,
-                "auction": {"id": 81999, "auctionNo": 119999, "title": "فروش آلومینیوم"},
+                "auction": {"id": 81999, "auctionNo": 119999, "title": "فروش آلومینیوم", "toProposalDate": FUTURE_DEADLINE},
             },
         }
         path = tmp_path / "custom-keywords.json"
@@ -348,8 +353,8 @@ def test_tender_relevance_filter_and_export_share_same_dataset(tmp_path):
     from app.services.tender_ingestion import import_tender_pages
 
     rows = [
-        {"id": 799901, "number": "T-799901", "title": "تامین چوب و نهال", "typeName": "عمومی"},
-        {"id": 799902, "number": "T-799902", "title": "خرید رایانه اداری", "typeName": "عمومی"},
+        {"id": 799901, "number": "T-799901", "title": "تامین چوب و نهال", "typeName": "عمومی", "proposalDeadlineDate": FUTURE_DEADLINE},
+        {"id": 799902, "number": "T-799902", "title": "خرید رایانه اداری", "typeName": "عمومی", "proposalDeadlineDate": FUTURE_DEADLINE},
     ]
     raw = tmp_path / "tender-relevance.json"
     raw.write_text(json.dumps({"gridModel": rows}, ensure_ascii=False), encoding="utf-8")
@@ -393,7 +398,7 @@ def test_tender_relevance_filter_and_export_share_same_dataset(tmp_path):
             assert export.status_code == 200
             sheet = load_workbook(BytesIO(export.content)).active
             assert sheet.max_row == 2
-            assert sheet["B2"].value == "T-799901"
+            assert sheet["A2"].value == "T-799901"
         finally:
             db.execute(delete(Tender).where(Tender.source_tender_id.in_(["799901", "799902"])))
             db.commit()
@@ -431,7 +436,7 @@ def test_global_search_combines_auctions_and_tenders_with_server_side_filters(tm
                 "auctionNo": "GS-A-991",
                 "title": "فروش چوب جنگلی برای آزمون جست‌وجوی سراسری",
                 "fromSiteShowDate": "1405/09/02 10:00:00",
-                "toProposalDate": "1405/10/10 13:00:00",
+                "toProposalDate": FUTURE_DEADLINE,
                 "auctioneer": {"name": "سازمان آزمایشی جست‌وجوی سراسری"},
             },
         }
@@ -445,7 +450,7 @@ def test_global_search_combines_auctions_and_tenders_with_server_side_filters(tm
         "operationProvinceName": "مازندران",
         "operationCityName": "ساری",
         "publicNotificationDate": "1405/09/03 09:00:00",
-        "proposalDeadlineDate": "1405/10/12 12:00:00",
+        "proposalDeadlineDate": FUTURE_DEADLINE,
     }
 
     auction_path = tmp_path / "global-search-auction.json"
@@ -472,7 +477,7 @@ def test_global_search_combines_auctions_and_tenders_with_server_side_filters(tm
             assert response.status_code == 200, response.text
             body = response.json()
             assert body["total"] == 2
-            assert body["summary"] == {"all": 2, "auctions": 1, "clearance": 0, "tenders": 1}
+            assert body["summary"] == {"all": 2, "auctions": 1, "tenders": 1}
             assert {item["record_type"] for item in body["items"]} == {"auction", "tender"}
             assert len({item["row_key"] for item in body["items"]}) == 2
             assert all(item["source_label"] for item in body["items"])
@@ -562,7 +567,7 @@ def test_combined_auction_selection_and_today_filter_match_excel(monkeypatch):
             db.add_all(
                 Auction(
                     source_party_id=source_id, category=category, collection_group=group,
-                    title=source_id, publish_start_at=published, raw_payload={},
+                    title=source_id, publish_start_at=published, proposal_deadline=FUTURE_TIMESTAMP, raw_payload={},
                 )
                 for source_id, (category, group, published) in zip(ids, fixtures)
             )
@@ -583,7 +588,9 @@ def test_combined_auction_selection_and_today_filter_match_excel(monkeypatch):
             workbook = client.get("/api/auctions/export.xlsx", params={**params, "export_id": export_id})
             assert workbook.status_code == 200, workbook.text
             sheet = load_workbook(BytesIO(workbook.content)).active
-            assert {cell.value for cell in sheet["A"][1:]} == {ids[0], ids[3]}
+            headers = [cell.value for cell in sheet[1]]
+            title_column = headers.index("عنوان") + 1
+            assert {sheet.cell(row=index, column=title_column).value for index in range(2, sheet.max_row + 1)} == {ids[0], ids[3]}
             assert client.get(f"/api/excel/progress/{export_id}").json() is None
 
             params["collection_group"] = "all"
@@ -613,7 +620,7 @@ def test_global_advanced_tender_filters_match_excel():
                 Tender(
                     source_tender_id=source_id, title=source_id, city=city, province="تهران",
                     state="PUBLISHED", type_name="عمومی", public_notification_at=notice,
-                    documents_deadline_at=notice, raw_payload={},
+                    documents_deadline_at=notice, proposal_deadline_at=FUTURE_TIMESTAMP, raw_payload={},
                 )
                 for source_id, city in zip(ids, ("ری", "تهران"))
             )
@@ -631,7 +638,9 @@ def test_global_advanced_tender_filters_match_excel():
             workbook = client.get("/api/search/export.xlsx", params=params)
             assert workbook.status_code == 200, workbook.text
             sheet = load_workbook(BytesIO(workbook.content)).active
-            assert [cell.value for cell in sheet["F"][1:]] == ids[:1]
+            values = list(sheet.values)
+            number_column = values[0].index("شماره آگهی")
+            assert [row[number_column] for row in values[1:]] == ids[:1]
         finally:
             db.rollback()
             db.execute(delete(Tender).where(Tender.source_tender_id.in_(ids)))
@@ -643,7 +652,7 @@ def test_partial_clearance_is_imported_without_marking_collection_successful(tmp
     from app import main
 
     payload = tmp_path / "clearance_page_0.json"
-    payload.write_text(json.dumps({"content": [{"cartId": 73998881, "title": "Partial clearance"}]}))
+    payload.write_text(json.dumps({"content": [{"cartId": 73998881, "title": "Partial clearance", "tagCode": 343, "jalaliSendDeadlineDate": FUTURE_DEADLINE}]}))
     manifest = tmp_path / "clearance_partial_fixture.json"
     manifest.write_text(json.dumps({
         "category": "clearance",
@@ -705,7 +714,7 @@ def test_registered_listing_type_appears_in_search_and_excel(monkeypatch):
         db.add(Auction(
             source="setad_main_estate", source_party_id="quote-fixture",
             collection_group="executive_agencies", category="movable",
-            title="Sample quote", raw_payload={}, matched_keywords=[],
+            title="Sample quote", raw_payload={}, matched_keywords=[], proposal_deadline=FUTURE_TIMESTAMP,
         ))
         db.commit()
         try:
@@ -718,7 +727,7 @@ def test_registered_listing_type_appears_in_search_and_excel(monkeypatch):
             response = client.get("/api/search/export.xlsx", params={"kind": "quote"})
             assert response.status_code == 200, response.text
             rows = list(load_workbook(BytesIO(response.content)).active.values)
-            assert [row[1] for row in rows[1:]] == ["استعلام بها"]
+            assert [row[0] for row in rows[1:]] == ["استعلام بها"]
         finally:
             db.execute(delete(Auction).where(Auction.source_party_id == "quote-fixture"))
             db.commit()
@@ -795,12 +804,12 @@ def test_recent_report_excel_contains_only_the_rolling_window(kind):
             if model is Auction:
                 record = Auction(
                     source="setad_main_estate", source_party_id=identifier, category="movable",
-                    collection_group="executive_agencies", site_show_start_at=announcement,
+                    collection_group="executive_agencies", title=identifier, site_show_start_at=announcement,
                     proposal_deadline=now + timedelta(days=2), state="PUBLISHED", raw_payload={},
                 )
             else:
                 record = Tender(
-                    source_tender_id=identifier, public_notification_at=announcement,
+                    source_tender_id=identifier, title=identifier, public_notification_at=announcement,
                     proposal_deadline_at=now + timedelta(days=2), state="PUBLISHED", raw_payload={},
                 )
             db.add(record)
@@ -811,8 +820,137 @@ def test_recent_report_excel_contains_only_the_rolling_window(kind):
             })
             assert response.status_code == 200
             workbook = load_workbook(BytesIO(response.content), read_only=True)
-            rows = {row[0] for row in workbook.active.values}
+            values = list(workbook.active.values)
+            title_column = values[0].index("عنوان")
+            rows = {row[title_column] for row in values[1:]}
             assert rows.intersection(identifiers) == {"rolling-recent"}
         finally:
             db.execute(delete(model).where(identity_column.in_(identifiers)))
+            db.commit()
+
+def test_global_search_multi_select_filters_auction_categories_and_tenders():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+    from sqlalchemy import delete
+    from app.db.models import Tender
+
+    prefix = "global-multiselect-regression"
+    categories = ("movable", "immovable", "rental", "clearance", "minor")
+    auction_ids = {}
+    tender_id = None
+
+    with SessionLocal() as db:
+        try:
+            for category in categories:
+                row = Auction(
+                    source=SOURCES[category],
+                    source_party_id=f"{prefix}-{category}",
+                    collection_group="executive_agencies",
+                    category=category,
+                    title=f"{prefix} آگهی آزمایشی {category}",
+                    state="1116" if category == "movable" else "CORRECTION_STEP",
+                    base_total_price=1000,
+                    proposal_deadline=FUTURE_TIMESTAMP,
+                    raw_payload={"fixture": prefix, "category": category},
+                )
+                db.add(row)
+                db.flush()
+                auction_ids[category] = row.id
+
+            tender = Tender(
+                source="setad_tender",
+                source_tender_id=f"{prefix}-tender",
+                tender_number=f"{prefix}-number",
+                title=f"{prefix} مناقصه آزمایشی چندانتخابی",
+                type_name="مناقصه عمومی",
+                state="CORRECTION_STEP",
+                proposal_deadline_at=FUTURE_TIMESTAMP,
+                raw_payload={"fixture": prefix},
+            )
+            db.add(tender)
+            db.flush()
+            tender_id = tender.id
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+    client = TestClient(app)
+    query_params = [
+        ("kind", "all"),
+        ("matched_only", "false"),
+        ("page_size", "100"),
+        ("listing_types", "movable"),
+        ("listing_types", "rental"),
+        ("listing_types", "tender"),
+        ("search", prefix),
+    ]
+    try:
+        response = client.get("/api/search", params=query_params)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        test_items = [item for item in body["items"] if prefix in (item.get("title") or "")]
+        assert {item["category"] for item in test_items if item["record_type"] == "auction"} == {"movable", "rental"}
+        assert {item["record_type"] for item in test_items} == {"auction", "tender"}
+        published = next(item for item in test_items if item.get("category") == "movable")
+        assert published["state"] == "PUBLISHED"
+        assert body["filter_options"]["states"] == ["PUBLISHED", "UNKNOWN"]
+
+        auction_only = client.get(
+            "/api/search",
+            params=[
+                ("kind", "auction"), ("matched_only", "false"), ("search", prefix),
+                ("listing_types", "immovable"), ("state", "UNKNOWN"),
+            ],
+        )
+        assert auction_only.status_code == 200, auction_only.text
+        assert {item["category"] for item in auction_only.json()["items"]} == {"immovable"}
+        assert all(item["state"] == "UNKNOWN" for item in auction_only.json()["items"])
+
+        auction_status = client.get(
+            "/api/auctions",
+            params={"category": "clearance", "matched_only": "false", "search": prefix, "state": "UNKNOWN"},
+        )
+        assert auction_status.status_code == 200, auction_status.text
+        assert all(item["state"] == "UNKNOWN" for item in auction_status.json()["items"])
+
+        tender_status = client.get(
+            "/api/tenders",
+            params={"matched_only": "false", "search": prefix, "state": "UNKNOWN"},
+        )
+        assert tender_status.status_code == 200, tender_status.text
+        assert all(item["state"] == "UNKNOWN" for item in tender_status.json()["items"])
+
+        export_params = [
+            ("kind", "all"), ("matched_only", "false"), ("search", prefix),
+            ("listing_types", "movable"), ("listing_types", "rental"), ("listing_types", "tender"),
+        ]
+        export = client.get("/api/search/export.xlsx", params=export_params)
+        assert export.status_code == 200, export.text
+        sheet = load_workbook(BytesIO(export.content)).active
+        rows = list(sheet.iter_rows(min_row=2, values_only=True))
+        assert len(rows) == 3
+        assert {row[1] for row in rows} == {"منقول", "اجاره", "—"}
+        assert {row[0] for row in rows} == {"مزایده", "مناقصه"}
+
+        selected_export = client.post(
+            "/api/search/export.xlsx",
+            params=[
+                ("kind", "all"), ("listing_types", "movable"), ("listing_types", "tender"),
+            ],
+            json={"selected_records": [
+                f"auction:{auction_ids['immovable']}",
+                f"tender:{tender_id}",
+            ]},
+        )
+        assert selected_export.status_code == 200, selected_export.text
+        selected_sheet = load_workbook(BytesIO(selected_export.content)).active
+        selected_rows = list(selected_sheet.iter_rows(min_row=2, values_only=True))
+        assert len(selected_rows) == 1
+        assert selected_rows[0][0] == "مناقصه"
+    finally:
+        with SessionLocal() as db:
+            db.execute(delete(Auction).where(Auction.source_party_id.like(f"{prefix}-%")))
+            db.execute(delete(Tender).where(Tender.source_tender_id.like(f"{prefix}-%")))
             db.commit()

@@ -1,10 +1,9 @@
 import { CalendarDays, ChevronDown, Filter, RotateCcw, Tags } from "lucide-react";
-import DeadlineStatusSelect from "./DeadlineStatusSelect";
 import GolestanPriorityToggle from "./GolestanPriorityToggle";
 import JalaliDatePicker from "./JalaliDatePicker";
 
 function displayState(value) {
-  return value === "PUBLISHED" ? "منتشر شده" : value;
+  return value === "PUBLISHED" ? "منتشر شده" : "نامعلوم";
 }
 
 function retainSelection(values, selected) {
@@ -65,7 +64,7 @@ export default function FiltersPanel({
               <small>
                 {activeCount
                   ? new Intl.NumberFormat("fa-IR").format(activeCount) + " فیلتر فعال"
-                  : "استان، شهر، وضعیت مهلت و بازه‌های زمانی"}
+                  : "استان، شهر، وضعیت آگهی و بازه‌های زمانی"}
               </small>
             </span>
           </span>
@@ -128,13 +127,6 @@ export default function FiltersPanel({
                   <option value="">{filters.province ? "همه شهرهای استان" : "ابتدا استان را انتخاب کنید"}</option>
                   {cityOptions.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
-              </FilterField>
-
-              <FilterField label="وضعیت مهلت">
-                <DeadlineStatusSelect
-                  value={filters.status}
-                  onChange={(value) => onChange("status", value)}
-                />
               </FilterField>
 
               <FilterField label="وضعیت آگهی">

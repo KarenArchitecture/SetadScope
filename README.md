@@ -149,7 +149,7 @@ independent Central Board clearance source. There is no shared clearance group.
 | executive_agencies | immovable | EAUC | `mainImmovable-Load.action` |
 | executive_agencies | rental | EAUC | `mainRental-Load.action` |
 | executive_agencies | minor | EAUC | `mainMinor-Load.action` |
-| executive_agencies | clearance | Central Board | `tagCode=341,343&notOrgId=5315` |
+| executive_agencies | clearance | Central Board | `tagCode=343` |
 | amval_tamliki | movable | EAUC | `mainEstate-Load.action` |
 | amval_tamliki | immovable | EAUC | `mainImmovable-Load.action` |
 | amval_tamliki | rental | EAUC | `mainRental-Load.action` |
@@ -159,7 +159,7 @@ independent Central Board clearance source. There is no shared clearance group.
 The two Central Board requests use
 `https://gw.setadiran.ir/api/centralboard/cards/` and the same pagination and
 response adapter. Their ownership filters are different:
-- Executive agencies: `tagCode=341,343` and `notOrgId=5315` (exclude Amval Tamliki).
+- Executive agencies: `tagCode=343` only; the mixed `341,343` source is retained as inactive legacy configuration.
 - Amval Tamliki: `tagCode=342` and `selectedOrganization=5315`.
 
 The Amval collector verifies that every returned card has `orgId=5315` before
@@ -208,7 +208,7 @@ sources in sequence; it never treats them as one shared feed.
 The collector follows server-reported page counts. The first EAUC request uses
 page 0, while the response reports page 1; the collector records it as page 1
 and then requests pages 2 through the reported total. Central Board uses
-zero-based `pageNumber` values and a default page size of five. Partial
+zero-based `pageNumber` values and a default page size of ten. Partial
 Central Board snapshots are retained for diagnosis and imported as failed,
 incomplete runs rather than being marked successful.
 
@@ -239,3 +239,11 @@ Real-time connection to the remote Setad services must be validated on a
 network that can reach those services; the automated CI suite exercises
 representative captured shapes, migrations and PostgreSQL persistence without
 making brittle calls to the live public APIs.
+
+Executive haraj uses `newerInsertDate,desc`, validates `tagCode=343`, and stops at the first stored card in incremental mode. Date-window scans still scan all pages because publication timestamps are not reliably present. Only the dedicated Golestan quick report with haraj selected pushes the confirmed `selectedCities` filter to this source only and store scoped snapshots separately. Other sources continue their existing filtering behavior. Local keyword matching remains authoritative; Central Board keyword search can return related but nonmatching cards. The existing cartId-based database identity is unchanged.
+
+### Live opportunity retention
+
+All listing and Excel endpoints now require a valid future proposal deadline. Expired notices are deleted on ingestion, startup and approximately every 15 minutes while the API is running. Unknown deadlines are not imported; existing unknown rows are hidden rather than treated as expired. No record is deleted solely because it is absent from a filtered or incomplete scan. Both Central Board owners use 10 rows and the newest sort; Golestan reports request the confirmed city list on both feeds (Amval live compatibility still requires verification).
+
+Manual cleanup under Settings clears all application database records after confirmation, including active notices, settings, run history and legacy quarantine records. Schema, migration bookkeeping and external raw files are retained. Automatic expiry cleanup remains separate. Keyword matching remains local metadata in backend ingestion; HTTP collectors do not filter by keywords.

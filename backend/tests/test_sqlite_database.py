@@ -110,6 +110,7 @@ def test_sqlite_boolean_and_json_server_defaults_are_native(sqlite_session):
 
 
 def test_auction_and_tender_ingestion_use_sqlite_upserts(sqlite_session, tmp_path):
+    future = (datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y/%m/%d %H:%M:%S")
     auction_record = {
         "auctionParty": {
             "id": 980001,
@@ -122,7 +123,7 @@ def test_auction_and_tender_ingestion_use_sqlite_upserts(sqlite_session, tmp_pat
                 "auctionNo": "SQLITE-A-1",
                 "title": "فروش چوب جنگلی",
                 "fromProposalDate": "1405/09/01 09:00:00",
-                "toProposalDate": "1405/10/01 12:00:00",
+                "toProposalDate": future,
                 "fromSiteShowDate": "1405/08/30 09:00:00",
                 "auctioneer": {"name": "سازمان آزمایشی"},
             },
@@ -144,7 +145,7 @@ def test_auction_and_tender_ingestion_use_sqlite_upserts(sqlite_session, tmp_pat
         "operationCityName": "گرگان",
         "publicNotificationDate": "1405/09/01 09:00:00",
         "documentsDeadlineDate": "1405/09/10 12:00:00",
-        "proposalDeadlineDate": "1405/09/20 12:00:00",
+        "proposalDeadlineDate": future,
     }
     tender_path = tmp_path / "tender-page.json"
     tender_path.write_text(
@@ -234,3 +235,91 @@ def test_sqlite_url_uses_portable_data_directory(tmp_path, monkeypatch):
     assert resolved.get_backend_name() == "sqlite"
     assert resolved.database == (tmp_path / "setadscope.db").as_posix()
     assert (tmp_path / "setadscope.db").parent.is_dir()
+
+
+def test_legacy_judicial_haraj_is_archived_without_removing_valid_or_unknown_rows(sqlite_session):
+    from app.db.session import quarantine_sqlite_judicial_haraj
+
+    for identity, payload in (("judicial", {"tagCode": 341}), ("haraj", {"tagCode": "343"}), ("unknown", {})):
+        sqlite_session.add(Auction(
+            source="setad_clearance_executive_agencies", source_party_id=identity,
+            collection_group="executive_agencies", category="clearance", raw_payload=payload,
+            source_url="legacy",
+        ))
+    sqlite_session.commit()
+    engine = sqlite_session.get_bind()
+    quarantine_sqlite_judicial_haraj(engine)
+    quarantine_sqlite_judicial_haraj(engine)
+    sqlite_session.expire_all()
+    assert set(sqlite_session.scalars(select(Auction.source_party_id))) == {"haraj", "unknown"}
+    assert sqlite_session.execute(text("SELECT source_party_id FROM legacy_judicial_haraj")).scalars().all() == ["judicial"]
+    assert "tagCode=343" in sqlite_session.scalar(select(Auction.source_url).where(Auction.source_party_id == "haraj"))
+
+
+def test_retention_deletes_only_expired_and_keeps_future(sqlite_session):
+    from app.services.retention import purge_expired
+    now = datetime.now(timezone.utc)
+    for label, deadline in (("expired", now - timedelta(seconds=1)), ("future", now + timedelta(days=1)), ("unknown", None)):
+        sqlite_session.add(Auction(source="setad_main_estate", source_party_id=label,
+            collection_group="executive_agencies", category="movable", raw_payload={}, proposal_deadline=deadline))
+        sqlite_session.add(Tender(source="setad_tender", source_tender_id=label,
+            raw_payload={}, proposal_deadline_at=deadline))
+    sqlite_session.commit()
+    assert purge_expired(sqlite_session, now) == {"auctions": 1, "tenders": 1}
+    sqlite_session.commit()
+    assert set(sqlite_session.scalars(select(Auction.source_party_id))) == {"future", "unknown"}
+    assert set(sqlite_session.scalars(select(Tender.source_tender_id))) == {"future", "unknown"}
+
+def test_provider_state_codes_collapse_to_published_or_unknown(sqlite_session):
+    from app.services.listing_filters import (
+        normalize_state,
+        state_condition,
+        state_filter_options,
+    )
+
+    future = datetime.now(timezone.utc) + timedelta(days=30)
+    sqlite_session.add_all([
+        Auction(
+            source="setad_clearance_executive_agencies",
+            source_party_id="state-published-code",
+            collection_group="executive_agencies",
+            category="clearance",
+            state="1116",
+            proposal_deadline=future,
+            raw_payload={"aucState": 1116},
+        ),
+        Auction(
+            source="setad_clearance_executive_agencies",
+            source_party_id="state-correction-code",
+            collection_group="executive_agencies",
+            category="clearance",
+            state="CONFIRM_CORRECTION_STEP",
+            proposal_deadline=future,
+            raw_payload={"aucState": "CONFIRM_CORRECTION_STEP"},
+        ),
+        Auction(
+            source="setad_clearance_executive_agencies",
+            source_party_id="state-null",
+            collection_group="executive_agencies",
+            category="clearance",
+            state=None,
+            proposal_deadline=future,
+            raw_payload={},
+        ),
+    ])
+    sqlite_session.commit()
+
+    published = set(sqlite_session.scalars(
+        select(Auction.source_party_id).where(state_condition(Auction.state, "PUBLISHED"))
+    ))
+    unknown = set(sqlite_session.scalars(
+        select(Auction.source_party_id).where(state_condition(Auction.state, "UNKNOWN"))
+    ))
+
+    assert "state-published-code" in published
+    assert "state-correction-code" not in published
+    assert {"state-correction-code", "state-null"}.issubset(unknown)
+    assert normalize_state("1116") == "PUBLISHED"
+    assert normalize_state("CONFIRM_CORRECTION_STEP") == "UNKNOWN"
+    assert normalize_state(None) == "UNKNOWN"
+    assert state_filter_options() == ["PUBLISHED", "UNKNOWN"]

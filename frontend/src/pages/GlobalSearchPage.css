@@ -96,3 +96,99 @@
   font-size: 10px;
   font-weight: 700;
 }
+
+.listing-type-filter {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.listing-type-filter__trigger {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text-primary);
+  background: var(--surface-soft);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.listing-type-filter__trigger:hover,
+.listing-type-filter__trigger[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.listing-type-filter__trigger strong { color: var(--accent); font-size: 10px; }
+.listing-type-filter__menu {
+  position: absolute;
+  z-index: 40;
+  inset-inline-end: 0;
+  top: calc(100% + 8px);
+  width: min(290px, calc(100vw - 32px));
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text-primary);
+  background: var(--surface);
+  box-shadow: 0 12px 34px var(--shadow);
+}
+.listing-type-filter__menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.listing-type-filter__menu-header > div { display: flex; gap: 8px; }
+.listing-type-filter__menu-header button {
+  padding: 3px 0;
+  border: 0;
+  color: var(--accent);
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.listing-type-filter__options { display: grid; gap: 2px; padding-block: 9px; }
+.listing-type-filter__options label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 7px;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.listing-type-filter__options label:hover { background: var(--surface-hover); }
+.listing-type-filter__options input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.listing-type-filter__menu > p {
+  margin: 4px 0 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.7;
+}
+.global-search-content .auction-table .numeric-cell { white-space: nowrap; }
+.global-search-content .auction-table .table-title-column { width: 16% !important; }
+.global-search-content .table-export-actions { flex-wrap: wrap; align-items: center; }
+@media (max-width: 720px) {
+  .listing-type-filter { width: 100%; }
+  .listing-type-filter__trigger { width: 100%; justify-content: space-between; }
+}

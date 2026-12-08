@@ -139,7 +139,45 @@ def test_clearance_cards_price_unit_and_jalali_deadline():
     assert row["document_deadline"] is None
     assert row["proposal_deadline"].hour == 19
     assert row["proposal_start"].hour == 8
+    assert row["site_show_start_at"] == row["proposal_start"]
+    assert row["publish_start_at"] == row["proposal_start"]
+    assert row["source_created_at"] is None
     assert row["asset_type"] == "لوازم خانگی، صوتی و تصویری"
+
+
+@pytest.mark.parametrize(
+    ("group", "tag_code"),
+    [("executive_agencies", 343), ("amval_tamliki", 342)],
+)
+def test_public_clearance_cards_normalize_verified_published_state(group, tag_code):
+    raw = {
+        "number": 3105001338000008,
+        "partyNumber": "1406239",
+        "cartId": 4677068,
+        "tableId": 547767,
+        "tagCode": tag_code,
+        "aucState": 1116,
+        "title": "حراج فروش تراورس بتنی",
+        "basePrice": 2400000000,
+        "orgName": "اداره کل راه آهن تهران",
+        "provinceName": "تهران",
+        "cityName": "تهران",
+        "jalaliFromProposalDate": "1405/09/16 - 07:00",
+        "jalaliSendDeadlineDate": "1405/09/16 - 11:00",
+    }
+
+    row, _ = project_auction(raw, "clearance", collection_group=group)
+
+    assert row["state"] == "PUBLISHED"
+    assert row["item_reference_no"] == "1406239"
+    assert row["auction_id"] == "547767"
+    assert row["source_party_id"] == "4677068"
+    assert row["raw_payload"]["aucState"] == 1116
+
+    wrong_tag = {**raw, "tagCode": 341}
+    rejected, reason = project_auction(wrong_tag, "clearance", collection_group=group)
+    assert rejected is None
+    assert reason == "invalid"
 
 
 def test_endpoints_and_zero_based_pagination():
@@ -157,8 +195,8 @@ def test_endpoints_and_zero_based_pagination():
         if category == "immovable":
             assert params["propertySearchCriteriaDto.auctionType"] == "NON_PROPERTY"
         if category == "clearance":
-            assert params["tagCode"] == "341,343"
-            assert params["notOrgId"] == "5315"
+            assert params["tagCode"] == "343"
+            assert "notOrgId" not in params
             assert "selectedOrganization" not in params
             assert params["boardCode"] == "3"
 
@@ -194,8 +232,10 @@ def test_group_registry_keeps_clearance_sources_independent():
 
     executive_url, executive_params = request_details("clearance", 0, 5, "executive_agencies")
     assert "/api/centralboard/cards/" in executive_url
-    assert executive_params["tagCode"] == "341,343"
-    assert executive_params["notOrgId"] == "5315"
+    assert executive_params["tagCode"] == "343"
+    assert "notOrgId" not in executive_params
+    assert executive_params["sort"] == "newerInsertDate,desc"
+    assert source_for("clearance", "executive_agencies").default_rows == 10
     assert "selectedOrganization" not in executive_params
 
     amval_url, amval_params = request_details("clearance", 0, 5, "amval_tamliki")
@@ -204,8 +244,8 @@ def test_group_registry_keeps_clearance_sources_independent():
     assert amval_params["selectedOrganization"] == "5315"
     assert amval_params["pageNumber"] == 0
     assert amval_params["pageSize"] == 5
-    assert amval_params["sort"] == "score,desc"
-    assert source_for("clearance", "amval_tamliki").default_rows == 5
+    assert amval_params["sort"] == "newerInsertDate,desc"
+    assert source_for("clearance", "amval_tamliki").default_rows == 10
 
     assert resolve_collection_group("clearance") == "executive_agencies"
     assert resolve_collection_group("clearance", "executive_agencies") == "executive_agencies"
@@ -482,7 +522,7 @@ def test_clearance_428_waits_then_retries_the_same_page(tmp_path, monkeypatch, g
             else:
                 response.status_code = 200
                 response._content = json.dumps({
-                    "content": [{"cartId": page + 100, "orgId": 5315}],
+                    "content": [{"cartId": page + 100, "orgId": 5315 if group == "amval_tamliki" else 1000, "tagCode": 342 if group == "amval_tamliki" else 343}],
                     "totalPages": 5,
                     "totalElements": 5,
                 }).encode("utf-8")
@@ -536,7 +576,7 @@ def test_clearance_manual_retry_can_interrupt_wait_immediately(tmp_path, monkeyp
             else:
                 response.status_code = 200
                 response._content = json.dumps({
-                    "content": [{"cartId": page + 100, "orgId": 5315}],
+                    "content": [{"cartId": page + 100, "orgId": 5315 if group == "amval_tamliki" else 1000, "tagCode": 342 if group == "amval_tamliki" else 343}],
                     "totalPages": 2,
                     "totalElements": 2,
                 }).encode("utf-8")
@@ -595,6 +635,7 @@ def test_clearance_read_timeout_checkpoint_resumes_from_failed_page(tmp_path, mo
                 "content": [{
                     "cartId": page + 100,
                     "orgId": 5315 if group == "amval_tamliki" else 1000,
+                    "tagCode": 342 if group == "amval_tamliki" else 343,
                 }],
                 "totalPages": 5,
                 "totalElements": 5,
@@ -642,3 +683,57 @@ def test_clearance_read_timeout_checkpoint_resumes_from_failed_page(tmp_path, mo
     assert summary["rows_saved"] == 5
     assert [item["page"] for item in summary["pages"]] == [0, 1, 2, 3, 4]
     assert not checkpoint_path.exists()
+
+
+def test_executive_clearance_scope_and_legacy(monkeypatch):
+    from setad_scope.collectors.auction_sources.executive_clearance import FILTER_ENV, GOLESTAN_CITIES, LEGACY_SOURCE
+    from setad_scope.collectors.auction_sources.registry import source_for
+    from setad_scope.collectors.fetch_auction_categories import SourceContextMismatch, validate_source_context
+
+    monkeypatch.delenv(FILTER_ENV, raising=False)
+    _, national = request_details("clearance", 0, 10)
+    assert national["tagCode"] == "343"
+    assert national["pageSize"] == 10
+    assert "selectedCities" not in national
+    assert dict(LEGACY_SOURCE.fixed_params)["tagCode"] == "341,343"
+
+    monkeypatch.setenv(FILTER_ENV, "golestan")
+    _, local = request_details("clearance", 1, 10)
+    assert local["selectedCities"] == ",".join(GOLESTAN_CITIES)
+    assert local["pageNumber"] == 1
+    _, amval = request_details("clearance", 0, 10, "amval_tamliki")
+    assert amval["selectedCities"] == ",".join(GOLESTAN_CITIES)
+    source = source_for("clearance")
+    validate_source_context([{"tagCode": 343, "provinceName": "گلستان"}], source)
+    with pytest.raises(SourceContextMismatch):
+        validate_source_context([{"tagCode": 341, "provinceName": "گلستان"}], source)
+    with pytest.raises(SourceContextMismatch):
+        validate_source_context([{"tagCode": 343, "provinceName": "گیلان"}], source)
+    assert project_auction({"cartId": 1, "tagCode": 341}, "clearance")[0] is None
+
+
+@pytest.mark.parametrize("group", ["executive_agencies", "amval_tamliki"])
+def test_haraj_incremental_stops_at_first_known_card(tmp_path, monkeypatch, group):
+    from setad_scope.collectors import fetch_auction_categories as module
+    from setad_scope.collectors.auction_sources.registry import source_for
+    known = tmp_path / "known.json"
+    source = source_for("clearance", group)
+    known.write_text(json.dumps([[source.source, "102"]]), encoding="utf-8")
+    monkeypatch.setenv("SETADSCOPE_SCAN_BOUNDARY", json.dumps({"known_file": str(known)}))
+    monkeypatch.delenv("SETADSCOPE_EXECUTIVE_CLEARANCE_SCOPE", raising=False)
+    calls = []
+
+    def fake_fetch(*args, **kwargs):
+        page = args[2]
+        calls.append(page)
+        return {"content": [{"cartId": 101}, {"cartId": 102}, {"cartId": 103}],
+                "totalPages": 4, "totalElements": 31}
+
+    monkeypatch.setattr(module, "fetch_page", fake_fetch)
+    result = module.collect("clearance", collection_group=group, session=Mock(), raw_dir=tmp_path, delay=0)
+    assert calls == [0]
+    assert result["stopped_at_boundary"] is True
+    assert result["complete_source"] is False
+    assert result["rows_saved"] == 1
+    payload = json.loads(next(tmp_path.glob("clearance_page_*.json")).read_text(encoding="utf-8"))
+    assert payload["content"] == [{"cartId": 101}]

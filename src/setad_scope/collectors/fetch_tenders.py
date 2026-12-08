@@ -360,7 +360,7 @@ def main() -> int:
 
             if boundary.known or boundary.lower is not None:
                 from app.services.tender_ingestion import project_tender_record
-                if boundary.reached(items, project_tender_record):
+                if boundary.reached(items, lambda row: project_tender_record(row, keywords=())):
                     break
             if page < target_end_page and args.delay:
                 time.sleep(args.delay)

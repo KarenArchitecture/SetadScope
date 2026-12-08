@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 from app.db.models import Tender
 from app.services.date_normalization import persian_timestamp
 from app.db.session import get_db
-from app.services.listing_filters import announced_today, date_range
+from app.services.listing_filters import announced_today, date_range, normalize_state, state_condition, state_filter_options
+from app.services.retention import deadline_status, future_deadline
 from app.excel_api import ExportProgress, excel_download, track_excel_export
 
 
@@ -50,7 +51,7 @@ def tender_to_dict(tender: Tender, include_raw: bool = False) -> dict:
         "province": tender.province,
         "city": tender.city,
         "description": tender.description,
-        "state": tender.state,
+        "state": normalize_state(tender.state),
         "public_notification_date": tender.public_notification_date,
         "announcement_at": tender.public_notification_at,
         "documents_deadline_date": tender.documents_deadline_date,
@@ -84,13 +85,9 @@ def filtered_tender_query(
     today_only: bool = False,
     status: Literal["all", "active", "archive"] = "all",
 ):
-    query = select(Tender)
-    if status != "all":
-        now = datetime.now(timezone.utc)
-        if status == "active":
-            query = query.where(Tender.proposal_deadline_at > now)
-        else:
-            query = query.where(Tender.proposal_deadline_at <= now)
+    query = select(Tender).where(future_deadline(Tender.proposal_deadline_at))
+    if status == "archive":
+        query = query.where(False)
     if matched_only:
         query = query.where(Tender.has_keyword_match.is_(True))
     if search and search.strip():
@@ -111,8 +108,7 @@ def filtered_tender_query(
     if city:
         query = query.where(Tender.city == city)
     if state:
-        query = query.where(Tender.state.in_(("PUBLISHED", "منتشر شده", "منتشرشده", "منتشر‌شده"))
-                            if state == "PUBLISHED" else Tender.state == state)
+        query = query.where(state_condition(Tender.state, state))
     if type_name:
         query = query.where(Tender.type_name == type_name)
 
@@ -128,20 +124,20 @@ def filtered_tender_query(
 
 def tender_archive_stats(db: Session) -> dict[str, int]:
     return {
-        "total": db.scalar(select(func.count(Tender.id))) or 0,
-        "matched_total": db.scalar(select(func.count(Tender.id)).where(Tender.has_keyword_match.is_(True))) or 0,
+        "total": db.scalar(select(func.count(Tender.id)).where(future_deadline(Tender.proposal_deadline_at))) or 0,
+        "matched_total": db.scalar(select(func.count(Tender.id)).where(future_deadline(Tender.proposal_deadline_at), Tender.has_keyword_match.is_(True))) or 0,
         "golestan_total": db.scalar(select(func.count(Tender.id)).where(Tender.province == "گلستان")) or 0,
         "province_count": db.scalar(
-            select(func.count(func.distinct(Tender.province))).where(Tender.province.is_not(None))
+            select(func.count(func.distinct(Tender.province))).where(future_deadline(Tender.proposal_deadline_at), Tender.province.is_not(None))
         ) or 0,
         "city_count": db.scalar(
-            select(func.count(func.distinct(Tender.city))).where(Tender.city.is_not(None))
+            select(func.count(func.distinct(Tender.city))).where(future_deadline(Tender.proposal_deadline_at), Tender.city.is_not(None))
         ) or 0,
         "organization_count": db.scalar(
-            select(func.count(func.distinct(Tender.organization))).where(Tender.organization.is_not(None))
+            select(func.count(func.distinct(Tender.organization))).where(future_deadline(Tender.proposal_deadline_at), Tender.organization.is_not(None))
         ) or 0,
         "type_count": db.scalar(
-            select(func.count(func.distinct(Tender.type_name))).where(Tender.type_name.is_not(None))
+            select(func.count(func.distinct(Tender.type_name))).where(future_deadline(Tender.proposal_deadline_at), Tender.type_name.is_not(None))
         ) or 0,
     }
 
@@ -149,7 +145,7 @@ def tender_archive_stats(db: Session) -> dict[str, int]:
 def tender_filter_options(db: Session) -> dict[str, list]:
     provinces = db.scalars(
         select(Tender.province)
-        .where(Tender.province.is_not(None))
+        .where(future_deadline(Tender.proposal_deadline_at), Tender.province.is_not(None))
         .distinct()
         .order_by(Tender.province)
     ).all()
@@ -159,15 +155,10 @@ def tender_filter_options(db: Session) -> dict[str, list]:
         .distinct()
         .order_by(Tender.province, Tender.city)
     ).all()
-    states = db.scalars(
-        select(Tender.state)
-        .where(Tender.state.is_not(None))
-        .distinct()
-        .order_by(Tender.state)
-    ).all()
+    states = state_filter_options()
     types = db.scalars(
         select(Tender.type_name)
-        .where(Tender.type_name.is_not(None))
+        .where(future_deadline(Tender.proposal_deadline_at), Tender.type_name.is_not(None))
         .distinct()
         .order_by(Tender.type_name)
     ).all()
@@ -275,7 +266,7 @@ def export_tenders(
     if sort_by not in ORDER_FIELDS:
         raise HTTPException(status_code=422, detail="Unsupported sort_by column")
     query = (
-        select(Tender).where(Tender.id.in_(set(selected_ids)))
+        select(Tender).where(Tender.id.in_(set(selected_ids)), future_deadline(Tender.proposal_deadline_at))
         if selected_ids
         else filtered_tender_query(
             search, province, city, state, type_name,
@@ -294,7 +285,7 @@ def export_tenders(
         sort_order.insert(0, case((func.trim(Tender.province).ilike("%گلستان%"), 0), else_=1).asc())
     query = query.order_by(*sort_order)
     headers = [
-        "شناسه منبع", "شماره مناقصه", "عنوان", "نوع فراخوان", "سازمان",
+        "شماره مناقصه", "عنوان", "نوع فراخوان", "سازمان",
         "استان", "شهر", "شرح", "تاریخ انتشار", "مهلت دریافت اسناد",
         "مهلت پیشنهاد", "تاریخ بازگشایی", "وضعیت",
     ]
@@ -302,7 +293,6 @@ def export_tenders(
     def export_rows():
         for row in db.scalars(query).yield_per(500):
             yield [
-                excel_safe(row.source_tender_id),
                 excel_safe(row.tender_number),
                 excel_safe(row.title),
                 excel_safe(row.type_name),
@@ -314,19 +304,19 @@ def export_tenders(
                 persian_timestamp(row.documents_deadline_at or row.documents_deadline_date),
                 persian_timestamp(row.proposal_deadline_at or row.proposal_deadline_date),
                 persian_timestamp(row.opening_at or row.opening_date),
-                excel_safe("منتشر شده" if row.state == "PUBLISHED" else row.state),
+                excel_safe("منتشر شده" if normalize_state(row.state) == "PUBLISHED" else "نامعلوم"),
             ]
 
     return excel_download(
         db, query, progress, "setadscope_tenders.xlsx",
         "مناقصه‌ها", "SetadScopeTenders", headers, export_rows,
-        widths=[25, 24, 53, 28, 40, 21, 21, 66, 25, 25, 25, 25, 20],
+        widths=[24, 53, 28, 40, 21, 21, 66, 25, 25, 25, 25, 20],
     )
 
 
 @router.get("/api/tenders/{tender_id}")
 def get_tender(tender_id: int, db: Session = Depends(get_db)):
     tender = db.get(Tender, tender_id)
-    if tender is None:
+    if tender is None or deadline_status(tender.proposal_deadline_at) != "active":
         raise HTTPException(status_code=404, detail="Tender listing not found")
     return tender_to_dict(tender, include_raw=True)

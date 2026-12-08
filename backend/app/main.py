@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import case, String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -31,13 +31,26 @@ from app.services.auction_ingestion import (
     AUCTION_CATEGORIES_BY_GROUP,
     COLLECTION_GROUPS,
     import_auction_pages,
+    backfill_clearance_window_dates,
     resolve_collection_group,
 )
 from app.auction_category_jobs import category_raw_dir, latest_category_files, partial_category_files
 from app.excel_api import ExportProgress, excel_download, router as excel_router, track_excel_export
 from app.services.keyword_settings import SETTING_KEY, configured_keywords, validate_keywords
-from app.services.listing_filters import announced_today, date_range
-from app.services.setad_source_view import SetadSourceError, fetch_notice_view
+from app.services.listing_filters import (
+    announced_today,
+    date_range,
+    normalize_state,
+    state_condition,
+    state_filter_options,
+)
+from app.services.retention import clear_database, deadline_status, future_deadline, purge_expired
+from app.services.setad_source_view import (
+    SetadSourceError,
+    build_centralboard_detail_url,
+    fetch_notice_view,
+    render_unavailable_notice,
+)
 from app.services.tender_ingestion import RAW_DIR as TENDER_RAW_DIR, SOURCE as TENDER_SOURCE, import_tender_pages
 from app.tender_jobs import latest_tender_run_files
 from app.tender_api import router as tenders_router
@@ -46,7 +59,41 @@ from app.search_api import router as global_search_router
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     initialize_database()
-    yield
+    try:
+        with SessionLocal() as db:
+            repaired = backfill_clearance_window_dates(db)
+            if repaired:
+                logging.getLogger(__name__).info(
+                    "Backfilled announcement/deadline dates for %s existing clearance notices",
+                    repaired,
+                )
+    except Exception:
+        logging.getLogger(__name__).exception("Initial clearance date backfill failed; will retry on next start")
+
+    def sweep():
+        with SessionLocal() as db:
+            purge_expired(db)
+            db.commit()
+
+    try:
+        sweep()
+    except Exception:
+        logging.getLogger(__name__).exception("Initial expired notice cleanup failed; will retry")
+    stopped = threading.Event()
+
+    def retention_loop():
+        while not stopped.wait(15 * 60):
+            try:
+                sweep()
+            except Exception:
+                logging.getLogger(__name__).exception("Expired notice cleanup failed")
+
+    worker = threading.Thread(target=retention_loop, name="setad-retention", daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stopped.set()
 
 
 app = FastAPI(title="SetadScope API", version="0.5.0", lifespan=lifespan)
@@ -319,7 +366,8 @@ def run_collection_job(
         state_key = collection_state_key(group, category)
 
     with collection_lock:
-        operation = dict(collection_states.get(active_batch_key(), {}))
+        batch_key = active_batch_key()
+        operation = dict(collection_states.get(batch_key, {}))
     strategy = operation.get("strategy")
     started_at = datetime.now(timezone.utc).isoformat()
     initial = initial_collection_state(kind, group, category)
@@ -342,6 +390,7 @@ def run_collection_job(
         project_root = Path(__file__).resolve().parents[2]
         env = os.environ.copy()
         env.pop("SETADSCOPE_SCAN_BOUNDARY", None)
+        env.pop("SETADSCOPE_EXECUTIVE_CLEARANCE_SCOPE", None)
         python_paths = [
             str(project_root / "backend"),
             str(project_root / "src"),
@@ -363,7 +412,7 @@ def run_collection_job(
         date_filter = None
         known_auction_ids = None
         known_tender_ids = None
-        if strategy in {"incremental", "recent", "custom"}:
+        if strategy in {"incremental", "recent", "weekly", "custom"}:
             lower = datetime.fromisoformat(operation["publication_from"]) if operation.get("publication_from") else None
             upper = datetime.fromisoformat(operation["publication_to"]) if operation.get("publication_to") else None
             known_ids = None
@@ -403,6 +452,12 @@ def run_collection_job(
 
             base_dir = TENDER_RAW_DIR if kind == "tenders" else category_raw_dir(group, category)
             raw_dir = base_dir / "updates"
+            collector_args.extend(["--raw-dir", str(raw_dir)])
+
+        if (kind == "auctions" and category == "clearance"
+                and batch_key == "quick:golestan" and operation.get("collection_province") == "گلستان"):
+            env["SETADSCOPE_EXECUTIVE_CLEARANCE_SCOPE"] = "golestan"
+            raw_dir = category_raw_dir(group, category) / "golestan"
             collector_args.extend(["--raw-dir", str(raw_dir)])
 
         if strategy and kind == "auctions":
@@ -471,7 +526,7 @@ def run_collection_job(
         output = "\n".join(output_lines)[-5000:]
         incomplete = return_code != 0
         reason = failure_message or f"{state_key} collector exited with code {return_code}"
-        if incomplete and (strategy in {"incremental", "recent", "custom"} or not (
+        if incomplete and (strategy in {"incremental", "recent", "weekly", "custom"} or not (
             kind == "auctions" and category == "clearance" and partial_manifest
         )):
             raise RuntimeError(failure_message or output or reason)
@@ -560,7 +615,11 @@ def run_collection_job(
                     if fetch_state.get("resumable")
                     else f"{records_stored} رکورد ذخیره شد؛ دریافت کامل نشد. علت: {reason}"
                 )
-                if incomplete else "جمع‌آوری و ذخیره‌سازی با موفقیت انجام شد."
+                if incomplete else (
+                    f"جمع‌آوری انجام شد؛ تاریخ انتشار {totals['unknown_publication']} آگهی مشخص نبود و قابل انتساب به بازه نبود."
+                    if totals.get("unknown_publication") and strategy in {"recent", "weekly", "custom"}
+                    else "جمع‌آوری و ذخیره‌سازی با موفقیت انجام شد."
+                )
             ),
             error=f"{reason}. {records_stored} رکورد پیش از توقف ذخیره شد." if incomplete else None,
             progress_percent=fetch_state["progress_percent"] if incomplete else 100,
@@ -821,6 +880,7 @@ def excel_safe(value):
 def auction_to_dict(a: Auction) -> dict:
     return {
         "id": a.id,
+        "source": a.source,
         "source_party_id": a.source_party_id,
         "collection_group": a.collection_group,
         "category": a.category,
@@ -839,7 +899,7 @@ def auction_to_dict(a: Auction) -> dict:
         "organization": a.organization,
         "province": a.province,
         "city": a.city,
-        "state": a.state,
+        "state": normalize_state(a.state),
         "proposal_start": a.proposal_start,
         "proposal_deadline": a.proposal_deadline,
         "document_deadline": a.document_deadline,
@@ -889,10 +949,10 @@ def filtered_query(
     now = datetime.now(timezone.utc)
     announcement_date = func.coalesce(Auction.site_show_start_at, Auction.publish_start_at)
 
-    if status == "active":
-        query = query.where(Auction.proposal_deadline > now)
-    elif status == "archive":
-        query = query.where(Auction.proposal_deadline <= now)
+    # Legacy status parameters cannot expose expired or undated records.
+    query = query.where(Auction.proposal_deadline > now)
+    if status == "archive":
+        query = query.where(False)
     if search and search.strip():
         term = f"%{search.strip()}%"
         query = query.where(
@@ -913,8 +973,7 @@ def filtered_query(
     if city:
         query = query.where(Auction.city == city)
     if state:
-        query = query.where(Auction.state.in_(("PUBLISHED", "منتشر شده", "منتشرشده", "منتشر‌شده"))
-                            if state == "PUBLISHED" else Auction.state == state)
+        query = query.where(state_condition(Auction.state, state))
 
     query = query.where(
         *date_range(announcement_date, "announcement", announcement_from, announcement_to),
@@ -957,7 +1016,7 @@ def auction_archive_stats(
     collection_group: str = "all",
     categories: list[AuctionCategory] | None = None,
 ) -> dict[str, int]:
-    scope = _auction_group_scope(category, collection_group, categories)
+    scope = [*_auction_group_scope(category, collection_group, categories), future_deadline(Auction.proposal_deadline)]
     total = db.scalar(select(func.count(Auction.id)).where(*scope)) or 0
     matched_total = db.scalar(
         select(func.count(Auction.id)).where(*scope, Auction.has_keyword_match.is_(True))
@@ -975,7 +1034,7 @@ def auction_archive_stats(
         select(func.count(func.distinct(Auction.organization))).where(*scope, Auction.organization.is_not(None))
     ) or 0
     published = db.scalar(
-        select(func.count(Auction.id)).where(*scope, Auction.state == "PUBLISHED")
+        select(func.count(Auction.id)).where(*scope, state_condition(Auction.state, "PUBLISHED"))
     ) or 0
     return {
         "total": total,
@@ -994,7 +1053,7 @@ def auction_filter_options(
     collection_group: str = "all",
     categories: list[AuctionCategory] | None = None,
 ) -> dict[str, list]:
-    scope = _auction_group_scope(category, collection_group, categories)
+    scope = [*_auction_group_scope(category, collection_group, categories), future_deadline(Auction.proposal_deadline)]
     provinces = db.scalars(
         select(Auction.province)
         .where(*scope, Auction.province.is_not(None))
@@ -1007,12 +1066,7 @@ def auction_filter_options(
         .distinct()
         .order_by(Auction.province, Auction.city)
     ).all()
-    states = db.scalars(
-        select(Auction.state)
-        .where(*scope, Auction.state.is_not(None))
-        .distinct()
-        .order_by(Auction.state)
-    ).all()
+    states = state_filter_options()
     return {
         "provinces": list(provinces),
         "cities": [{"city": city, "province": province} for city, province in city_rows],
@@ -1022,6 +1076,29 @@ def auction_filter_options(
             {"value": "amval_tamliki", "label": "سازمان جمع‌آوری و فروش اموال تملیکی"},
         ],
     }
+
+
+class DatabaseCleanupPayload(BaseModel):
+    confirmed: bool = False
+
+
+@app.post("/api/settings/database/cleanup")
+def cleanup_database(payload: DatabaseCleanupPayload, db: Session = Depends(get_db)):
+    if not payload.confirmed:
+        raise HTTPException(422, "پاک‌سازی پایگاه داده نیاز به تأیید دارد.")
+    with collection_lock:
+        if active_batch_key() or any(state.get("status") in {"collecting", "importing", "waiting_for_access", "resuming"} for state in collection_states.values()):
+            raise HTTPException(409, "ابتدا عملیات جمع‌آوری را متوقف کنید یا منتظر پایان آن بمانید.")
+        removed = clear_database(db)
+        db.commit()
+        # Reset cached collection results so the UI does not display old run totals.
+        collection_states.clear()
+        collection_states.update(tenders=initial_collection_state("tenders"), global_=initial_global_collection_state())
+        collection_states["global"] = collection_states.pop("global_")
+        for group, categories in AUCTION_CATEGORIES_BY_GROUP.items():
+            for category in categories:
+                collection_states[collection_state_key(group, category)] = initial_collection_state("auctions", group, category)
+    return {"removed": removed, "total": sum(removed.values())}
 
 
 class KeywordSettingsPayload(BaseModel):
@@ -1104,7 +1181,7 @@ def section_sources(section: str) -> tuple[dict, ...]:
         return tuple(source for source in GLOBAL_COLLECTION_SOURCES if source["kind"] == "tenders")
     if section == "clearance":
         return auction_batch_sources("all", ["clearance"])
-    return tuple(source for source in auction_batch_sources("all") if source["category"] != "clearance")
+    return auction_batch_sources("all")
 
 
 def operation_status(db: Session, key: str, source_count: int) -> dict:
@@ -1127,7 +1204,7 @@ def get_global_collection_status(db: Session = Depends(get_db)):
 
 
 class CollectionOptions(BaseModel):
-    strategy: Literal["incremental", "recent", "full", "custom"] = "incremental"
+    strategy: Literal["incremental", "recent", "weekly", "full", "custom"] = "incremental"
     date_from: str | None = None
     date_to: str | None = None
     confirmed: bool = False
@@ -1137,9 +1214,9 @@ def start_operation(background_tasks: BackgroundTasks, scope: str, options: Coll
     options = options or CollectionOptions()
     strategy = "full" if scope == "full" else options.strategy
     lower = upper = None
-    if strategy == "recent":
+    if strategy in {"recent", "weekly"}:
         upper = datetime.now(timezone.utc)
-        lower = upper - timedelta(hours=24)
+        lower = upper - timedelta(days=7) if strategy == "weekly" else upper - timedelta(hours=24)
     elif strategy == "custom":
         lower = parse_filter_bound(options.date_from)
         upper = parse_filter_bound(options.date_to, end_of_day=True)
@@ -1240,28 +1317,55 @@ def reserve_collection_batch(batch_key: str, initial: dict, *, include_tenders: 
         return dict(initial)
 
 
-QuickKind = Literal["auctions", "tenders_recent", "tenders", "auctions_golestan", "keywords"]
+QuickKind = Literal[
+    "auctions", "tenders_recent", "auctions_weekly", "tenders_weekly",
+    "tenders", "auctions_golestan", "keywords", "daily", "weekly", "golestan",
+]
+
+
+class QuickScope(BaseModel):
+    notice_types: list[Literal["auction", "tender"]] = Field(default_factory=lambda: ["auction", "tender"], min_length=1, max_length=2)
+    categories: list[AuctionCategory] = Field(min_length=1, max_length=5)
+    collection_group: AuctionBatchGroup = "all"
 
 
 @app.post("/api/quick/{kind}/run", status_code=202)
-def start_quick(kind: QuickKind, background_tasks: BackgroundTasks):
+def start_quick(kind: QuickKind, background_tasks: BackgroundTasks, scope: QuickScope | None = None):
     section = {
         "tenders_recent": "tenders",
+        "auctions_weekly": "auctions",
+        "tenders_weekly": "tenders",
         "auctions_golestan": "auctions",
         "keywords": "global",
     }.get(kind, kind)
-    sources = section_sources(section)
+    combined = kind in {"daily", "weekly", "golestan"}
+    if scope is not None and section != "auctions" and not combined:
+        raise HTTPException(422, "محدودهٔ مزایده فقط برای گزارش‌های مزایده قابل انتخاب است.")
+    if combined:
+        selection = scope or QuickScope(categories=list(AUCTION_CATEGORY_LABELS))
+        sources = ()
+        if "auction" in selection.notice_types:
+            sources += auction_batch_sources(selection.collection_group, selection.categories)
+        if "tender" in selection.notice_types:
+            sources += section_sources("tenders")
+    else:
+        sources = auction_batch_sources(scope.collection_group, scope.categories) if scope else section_sources(section)
+    if not sources:
+        raise HTTPException(422, "برای محدودهٔ انتخابی منبعی وجود ندارد.")
     key = f"quick:{kind}"
     initial = initial_global_collection_state(total_sources=len(sources))
     initial["strategy"] = "full"
-    if kind in {"auctions", "tenders_recent"}:
+    if kind == "golestan" and any(source["kind"] == "auctions" and source.get("category") == "clearance" for source in sources):
+        initial["collection_province"] = "گلستان"
+    if kind in {"auctions", "tenders_recent", "auctions_weekly", "tenders_weekly", "daily", "weekly"}:
+        weekly = kind == "weekly" or kind.endswith("_weekly")
         now = datetime.now(timezone.utc)
         initial.update(
-            strategy="recent",
-            publication_from=(now - timedelta(hours=24)).isoformat(),
+            strategy="weekly" if weekly else "recent",
+            publication_from=(now - timedelta(hours=168 if weekly else 24)).isoformat(),
             publication_to=now.isoformat(),
         )
-    state = reserve_collection_batch(key, initial, include_tenders=section in {"tenders", "global"})
+    state = reserve_collection_batch(key, initial, include_tenders=any(source["kind"] == "tenders" for source in sources))
     background_tasks.add_task(run_collection_batch, key, sources)
     return state
 
@@ -1604,7 +1708,7 @@ def export_auctions(
     if sort_by not in ORDER_FIELDS:
         raise HTTPException(status_code=422, detail="Unsupported sort_by column")
     query = (
-        select(Auction).where(Auction.id.in_(set(selected_ids)))
+        select(Auction).where(Auction.id.in_(set(selected_ids)), future_deadline(Auction.proposal_deadline))
         if selected_ids
         else filtered_query(
             status, search, province, city, state,
@@ -1620,39 +1724,37 @@ def export_auctions(
     priority = [case((func.trim(Auction.province).ilike("%گلستان%"), 0), else_=1)] if prioritize_golestan else []
     query = query.order_by(*priority, ordering, Auction.id.asc())
     headers = [
-        "شناسه", "مجموعه", "دسته", "عنوان", "عنوان مورد", "نوع قیمت", "شرح کلی", "کلمات منطبق", "سازمان", "استان", "شهر",
-        "تاریخ اعلام در سایت", "شروع پیشنهاد", "مهلت پیشنهاد", "مهلت دریافت اسناد",
-        "مبلغ پایه (واحد تأییدنشده)", "مبلغ سپرده (واحد تأییدنشده)",
-        "تاریخ اعلام برنده", "تاریخ بازگشایی", "شماره آگهی", "لینک منبع",
+        "شماره مزایده / حراج", "دسته", "عنوان", "عنوان مورد", "سازمان", "استان", "شهر",
+        "تاریخ اعلام در سایت", "مهلت پیشنهاد", "مهلت دریافت اسناد",
+        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع",
     ]
 
     def export_rows():
         for a in db.scalars(query).yield_per(500):
             yield [
-                excel_safe(a.source_party_id), COLLECTION_GROUP_LABELS.get(a.collection_group, a.collection_group), AUCTION_CATEGORY_LABELS.get(a.category, a.category),
-                excel_safe(a.title), excel_safe(a.item_title), excel_safe(a.price_type),
-                excel_safe(a.description), excel_safe(", ".join(a.matched_keywords or [])),
+                excel_safe(a.auction_no), AUCTION_CATEGORY_LABELS.get(a.category, a.category),
+                excel_safe(a.title), excel_safe(a.item_title),
                 excel_safe(a.organization), excel_safe(a.province), excel_safe(a.city),
                 persian_timestamp(a.site_show_start_at or a.publish_start_at),
-                persian_timestamp(a.proposal_start), persian_timestamp(a.proposal_deadline),
+                persian_timestamp(a.proposal_deadline),
                 persian_timestamp(a.document_deadline),
                 a.base_total_price, a.trust_amount,
                 persian_timestamp(a.winner_announce_at), persian_timestamp(a.opening_at),
-                excel_safe(a.auction_no), excel_safe(a.source_url),
+                excel_safe(a.source_url),
             ]
 
     return excel_download(
         db, query, progress, "setadscope_auctions.xlsx",
         "مزایده‌ها", "SetadScopeAuctions", headers, export_rows,
-        widths=[23, 22, 17, 52, 44, 22, 65, 32, 38, 20, 20, 25, 25, 25, 25, 27, 27, 25, 25, 22, 52],
-        numeric_columns=(16, 17),
+        widths=[26, 17, 52, 44, 38, 20, 20, 25, 25, 25, 27, 27, 25, 25, 52],
+        numeric_columns=(11, 12),
     )
 
 
 @app.get("/api/auctions/{auction_id}")
 def get_auction(auction_id: int, db: Session = Depends(get_db)):
     row = db.get(Auction, auction_id)
-    if row is None:
+    if row is None or deadline_status(row.proposal_deadline) != "active":
         raise HTTPException(status_code=404, detail="Auction listing not found")
     return {**auction_to_dict(row), "raw_payload": row.raw_payload}
 
@@ -1660,8 +1762,31 @@ def get_auction(auction_id: int, db: Session = Depends(get_db)):
 @app.get("/api/auctions/{auction_id}/source-view", response_class=HTMLResponse)
 def get_auction_source_view(auction_id: int, db: Session = Depends(get_db)):
     row = db.get(Auction, auction_id)
-    if row is None:
+    if row is None or deadline_status(row.proposal_deadline) != "active":
         raise HTTPException(status_code=404, detail="Auction listing not found")
+    if row.category == "clearance":
+        expected_source = {
+            "executive_agencies": "setad_clearance_executive_agencies",
+            "amval_tamliki": "setad_clearance_amval_tamliki",
+        }.get(row.collection_group)
+        if expected_source is None or row.source != expected_source:
+            raise HTTPException(status_code=422, detail="لینک مستقیم این منبع در دسترس نیست.")
+
+        raw_payload = row.raw_payload if isinstance(row.raw_payload, dict) else {}
+        base_trade_id = row.item_reference_no or raw_payload.get("partyNumber")
+        try:
+            target_url = build_centralboard_detail_url(base_trade_id)
+        except SetadSourceError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail="شناسه معامله برای ساخت لینک مستقیم معتبر نیست.",
+            ) from exc
+        return RedirectResponse(
+            url=target_url,
+            status_code=302,
+            headers={"Cache-Control": "no-store"},
+        )
+
     if (
         row.collection_group != "executive_agencies"
         or row.category == "clearance"
@@ -1671,9 +1796,18 @@ def get_auction_source_view(auction_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail="لینک مستقیم این منبع در دسترس نیست.")
 
     try:
-        content = fetch_notice_view(row.auction_id)
+        content = fetch_notice_view(row.auction_id, row.category)
     except SetadSourceError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        logging.getLogger(__name__).warning(
+            "Setad source-view failed: local_id=%s auction_id=%s auction_no=%s category=%s reason=%s",
+            row.id, row.auction_id, row.auction_no, row.category, exc,
+        )
+        return HTMLResponse(
+            content=render_unavailable_notice(row.title, row.auction_no, row.organization, row.description, str(exc)),
+            status_code=502,
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"},
+        )
 
     return HTMLResponse(
         content=content,

@@ -130,10 +130,10 @@ export async function updateKeywords(keywords) {
   return response.data;
 }
 
-export async function quickRequest(kind, action, startedAt) {
+export async function quickRequest(kind, action, startedAt, scope) {
   const url = "/api/quick/" + kind + "/" + action;
   const response = action === "status" ? await api.get(url) :
-    await api.post(url, null, { params: { started_at: startedAt } });
+    await api.post(url, action === "run" ? scope : null, { params: { started_at: startedAt } });
   return response.data;
 }
 
@@ -150,5 +150,10 @@ export async function auctionBatchOperation(collectionGroup, category, action) {
   const response = action === "status"
     ? await api.get(url, { params })
     : await api.post(url, action === "run" ? { strategy: "incremental" } : null, { params });
+  return response.data;
+}
+
+export async function cleanupDatabase() {
+  const response = await api.post("/api/settings/database/cleanup", { confirmed: true });
   return response.data;
 }

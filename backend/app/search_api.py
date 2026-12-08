@@ -1,19 +1,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from sqlalchemy import case, func, or_, select, union_all
+from sqlalchemy import and_, case, false, func, or_, select, union_all
 from sqlalchemy.orm import Session
 
 from app.listing_types import LISTING_TYPES
 from app.services.date_normalization import persian_timestamp
 from app.db.session import get_db
 from app.excel_api import ExportProgress, excel_download, track_excel_export
-from app.services.listing_filters import announced_today, date_range
+from app.services.listing_filters import announced_today, date_range, normalize_state, state_condition, state_filter_options
 from setad_scope.collectors.auction_sources.registry import resolve_collection_group
 
 
@@ -52,6 +52,25 @@ SORT_COLUMNS = {
 }
 
 
+def listing_type_condition(columns, selected: list[str] | None):
+    """Filter auctions by selected categories and optionally include tenders."""
+    if selected is None:
+        return None
+    if "none" in selected:
+        return false()
+
+    selected_categories = [value for value in selected if value in AUCTION_CATEGORIES]
+    conditions = []
+    if selected_categories:
+        conditions.append(and_(
+            columns.record_type == "auction",
+            columns.category.in_(selected_categories),
+        ))
+    if "tender" in selected:
+        conditions.append(columns.record_type == "tender")
+    return or_(*conditions) if conditions else false()
+
+
 @dataclass
 class AdvancedSearchFilters:
     state: str | None = None
@@ -77,10 +96,7 @@ class AdvancedSearchFilters:
             ),
         ]
         if self.state:
-            conditions.append(
-                columns.state.in_(("PUBLISHED", "منتشر شده", "منتشرشده", "منتشر‌شده"))
-                if self.state == "PUBLISHED" else columns.state == self.state
-            )
+            conditions.append(state_condition(columns.state, self.state))
         if self.type_name:
             conditions.append(columns.type_name == self.type_name)
         if self.today_only:
@@ -121,10 +137,9 @@ def _searchable_rows(
         query = query.where(columns.collection_group == collection_group)
     if matched_only:
         query = query.where(columns.has_keyword_match.is_(True))
-    if status != "all":
-        now = datetime.now(timezone.utc)
-        deadline = columns.deadline_at
-        query = query.where(deadline > now if status == "active" else deadline <= now)
+    query = query.where(columns.deadline_at > datetime.now(timezone.utc))
+    if status == "archive":
+        query = query.where(False)
     return query.subquery("global_listings")
 
 
@@ -148,6 +163,10 @@ def global_search(
     sort_by: str = Query("announcement_at"),
     prioritize_golestan: bool = False,
     sort_dir: Literal["asc", "desc"] = "desc",
+    listing_types: Annotated[
+        list[Literal["movable", "immovable", "rental", "minor", "clearance", "tender", "none"]] | None,
+        Query(),
+    ] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     advanced: AdvancedSearchFilters = Depends(),
@@ -165,6 +184,9 @@ def global_search(
 
     rows = _searchable_rows(search, source, province, city, category, status, matched_only, collection_group)
     filters = advanced.conditions(rows)
+    type_filter = listing_type_condition(rows.c, listing_types)
+    if type_filter is not None:
+        filters.append(type_filter)
     base = select(rows).where(*filters)
 
     # Tab counts stay meaningful when an auction-only category filter is active.
@@ -173,6 +195,9 @@ def global_search(
     if category is not None:
         summary_rows = _searchable_rows(search, source, province, city, None, status, matched_only, collection_group)
         summary_filters = advanced.conditions(summary_rows)
+        summary_type_filter = listing_type_condition(summary_rows.c, listing_types)
+        if summary_type_filter is not None:
+            summary_filters.append(summary_type_filter)
     summary_query = (
         select(summary_rows.c.record_type, func.count())
         .where(*summary_filters)
@@ -212,10 +237,7 @@ def global_search(
         .where(*scope, options.province.is_not(None), options.city.is_not(None))
         .distinct().order_by(options.province, options.city)
     ).all()
-    states = db.scalars(
-        select(options.state).where(*scope, options.state.is_not(None))
-        .distinct().order_by(options.state)
-    ).all()
+    states = state_filter_options()
     types = db.scalars(
         select(options.type_name).where(*scope, options.type_name.is_not(None))
         .distinct().order_by(options.type_name)
@@ -240,6 +262,7 @@ def global_search(
         else:
             item["source_label"] = SOURCE_LABELS.get(item["source"], item["source"])
         item["category_label"] = AUCTION_CATEGORIES.get(item["category"]) or item["type_name"] or "—"
+        item["state"] = normalize_state(item.get("state"))
         items.append(item)
 
     archive_counts = dict(db.execute(
@@ -304,6 +327,13 @@ def export_global_search(
     sort_by: str = Query("announcement_at"),
     prioritize_golestan: bool = False,
     sort_dir: Literal["asc", "desc"] = "desc",
+    listing_types: Annotated[
+        list[Literal["movable", "immovable", "rental", "minor", "clearance", "tender", "none"]] | None,
+        Query(),
+    ] = None,
+    auction_categories: Annotated[list[Literal["movable", "immovable", "rental", "minor", "clearance"]] | None, Query()] = None,
+    auction_group: Literal["all", "executive_agencies", "amval_tamliki"] = "all",
+    recent_hours: Annotated[int | None, Query(ge=1, le=168)] = None,
     selected_records: list[str] | None = Body(default=None, embed=True),
     advanced: AdvancedSearchFilters = Depends(),
     progress: ExportProgress | None = Depends(track_excel_export),
@@ -332,6 +362,11 @@ def export_global_search(
                 raise HTTPException(status_code=422, detail="Unsupported selected record type")
             conditions.append((rows.c.record_type == record_type) & (rows.c.record_id == record_id))
         query = select(rows).where(or_(*conditions))
+        if kind != "all":
+            query = query.where(rows.c.record_type == kind)
+        type_filter = listing_type_condition(rows.c, listing_types)
+        if type_filter is not None:
+            query = query.where(type_filter)
     else:
         rows = _searchable_rows(
             search, source, province, city, category, status, matched_only, collection_group,
@@ -339,6 +374,20 @@ def export_global_search(
         query = select(rows).where(*advanced.conditions(rows))
         if kind != "all":
             query = query.where(rows.c.record_type == kind)
+        type_filter = listing_type_condition(rows.c, listing_types)
+        if type_filter is not None:
+            query = query.where(type_filter)
+
+        if auction_categories or auction_group != "all":
+            auction_conditions = []
+            if auction_categories:
+                auction_conditions.append(rows.c.category.in_(auction_categories))
+            if auction_group != "all":
+                auction_conditions.append(rows.c.collection_group == auction_group)
+            query = query.where(or_(rows.c.record_type != "auction", and_(*auction_conditions)))
+        if recent_hours:
+            now = datetime.now(timezone.utc)
+            query = query.where(rows.c.announcement_at.between(now - timedelta(hours=recent_hours), now))
 
     column = rows.c[SORT_COLUMNS[sort_by]]
     if sort_by == "category":
@@ -347,16 +396,11 @@ def export_global_search(
     priority = [case((func.trim(rows.c.province).ilike("%گلستان%"), 0), else_=1)] if prioritize_golestan else []
     query = query.order_by(*priority, ordering, rows.c.record_type.asc(), rows.c.record_id.asc())
 
-    group_labels = {
-        "executive_agencies": "دستگاه‌های اجرایی",
-        "amval_tamliki": "سازمان جمع‌آوری و فروش اموال تملیکی",
-    }
-
     headers = [
-        "شناسه رکورد", "نوع معامله", "مجموعه", "دسته مزایده", "منبع",
-        "شماره آگهی", "عنوان", "سازمان برگزارکننده", "استان", "شهر",
-        "تاریخ اعلام", "مهلت پیشنهاد", "مبلغ پایه", "واحد پول",
-        "وضعیت", "مرتبط با کلیدواژه‌ها", "نوع فراخوان", "مهلت دریافت اسناد",
+        "نوع معامله", "دسته مزایده", "منبع", "شماره آگهی",
+        "عنوان", "سازمان برگزارکننده", "استان", "شهر",
+        "تاریخ اعلام", "مهلت پیشنهاد", "مبلغ پایه", "مبلغ ودیعه",
+        "واحد پول", "وضعیت", "نوع فراخوان", "مهلت دریافت اسناد",
     ]
 
     def export_rows():
@@ -366,12 +410,8 @@ def export_global_search(
             if row.get("collection_group") == "amval_tamliki" and row["source"] == "setad_clearance_amval_tamliki":
                 source_label = "سامانه حراج اموال تملیکی"
 
-            announcement_at = row["announcement_at"]
-            deadline_at = row["deadline_at"]
             yield [
-                row["record_id"],
                 LISTING_TYPES[record_type].label,
-                group_labels.get(row.get("collection_group"), "—"),
                 AUCTION_CATEGORIES.get(row.get("category"), "—"),
                 excel_safe(source_label),
                 excel_safe(row["record_number"]),
@@ -379,12 +419,12 @@ def export_global_search(
                 excel_safe(row["organization"]),
                 excel_safe(row["province"]),
                 excel_safe(row["city"]),
-                persian_timestamp(announcement_at),
-                persian_timestamp(deadline_at),
+                persian_timestamp(row["announcement_at"]),
+                persian_timestamp(row["deadline_at"]),
                 row["base_total_price"],
+                row["trust_amount"],
                 "ریال" if row["money_unit"] == "IRR" else row["money_unit"] or "",
-                excel_safe("منتشر شده" if row["state"] == "PUBLISHED" else row["state"]),
-                "بله" if row["has_keyword_match"] else "خیر",
+                excel_safe("منتشر شده" if normalize_state(row["state"]) == "PUBLISHED" else "نامعلوم"),
                 excel_safe(row["type_name"]),
                 persian_timestamp(row["documents_deadline_at"]),
             ]
@@ -392,6 +432,6 @@ def export_global_search(
     return excel_download(
         db, query, progress, "setadscope_global.xlsx",
         "تمام معاملات", "SetadScopeGlobal", headers, export_rows,
-        widths=[18, 15, 34, 18, 36, 24, 54, 38, 20, 20, 25, 25, 24, 16, 20, 20, 26, 25],
-        numeric_columns=(13,),
+        widths=[15, 18, 36, 24, 54, 38, 20, 20, 25, 25, 27, 27, 16, 20, 26, 25],
+        numeric_columns=(11, 12),
     )

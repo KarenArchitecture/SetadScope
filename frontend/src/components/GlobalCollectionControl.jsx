@@ -8,6 +8,7 @@ import { notifyToast } from "../utils/toast";
 import CollectionRunButton from "./CollectionRunButton";
 import CollectionWait from "./CollectionWait";
 import "./GlobalCollectionControl.css";
+import { announceCollectionFinished, formatElapsedDuration } from "../utils/collection";
 
 function formatNumber(value) {
   if (value === null || value === undefined || value === "") return "—";
@@ -23,8 +24,10 @@ export default function GlobalCollectionControl({ apiOnline }) {
   const [dismissedRun, setDismissedRun] = useState(null);
   const [startedHere, setStartedHere] = useState(false);
   const requestVersion = useRef(0);
+  const activeRunRef = useRef(null);
 
   const isRunning = state?.status === "running";
+  const duration = formatElapsedDuration(state);
   const runId = state?.started_at || null;
   const failedSources = Array.isArray(state?.failed_sources) ? state.failed_sources : [];
   const progress = Math.max(
@@ -49,6 +52,15 @@ export default function GlobalCollectionControl({ apiOnline }) {
       const version = requestVersion.current;
       try {
         const next = await getGlobalCollectionStatus();
+        if (next.status === "running" && next.started_at) activeRunRef.current = next.started_at;
+        if (
+          ["completed", "completed_with_errors", "failed", "cancelled"].includes(next.status)
+          && next.started_at
+          && activeRunRef.current === next.started_at
+        ) {
+          announceCollectionFinished(next);
+          activeRunRef.current = null;
+        }
         if (active && version === requestVersion.current) setState(next);
       } catch {
         // Keep the last known state visible during temporary API interruptions.
@@ -74,6 +86,7 @@ export default function GlobalCollectionControl({ apiOnline }) {
     );
     try {
       const next = await collectionOperation("global", "run", options);
+      activeRunRef.current = next.started_at || null;
       requestVersion.current += 1;
       setState(next);
       setStartedHere(true);
@@ -177,10 +190,20 @@ export default function GlobalCollectionControl({ apiOnline }) {
               {isRunning ? (stopping ? "در حال توقف عملیات…" : state.current_message || state.message) : state.message}
             </p>
             <CollectionWait state={state} />
+            {!isRunning && duration && (
+              <p className="collection-progress__duration">مدت عملیات: <strong>{duration}</strong></p>
+            )}
             <p className="global-collection-control__message">
-              {formatNumber((state.records_fetched || 0) +
-                (isRunning ? state.current_records_fetched || 0 : 0))} رکورد دریافت‌شده
+              <strong>{formatNumber((state.records_fetched || 0) +
+                (isRunning ? state.current_records_fetched || 0 : 0))}</strong> رکورد دریافت‌شده
             </p>
+            {!isRunning && (
+              <p className="global-collection-control__message">
+                <strong>{formatNumber(state.records_stored || 0)}</strong> آگهی ذخیره یا به‌روزرسانی شد
+                {" · "}
+                <strong>{formatNumber(state.pages_read || 0)}</strong> صفحه خوانده شد
+              </p>
+            )}
 
             <div className="global-collection-control__status-footer">
               <span>

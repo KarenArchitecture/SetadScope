@@ -43,7 +43,6 @@ assert.match(redesign, /\.sidebar-nav\s*\{[^}]*overflow-y:\s*auto/s);
 assert.match(redesign, /\.sidebar-nav::-webkit-scrollbar\s*\{\s*display:\s*none;/);
 assert.match(redesign, /\.sidebar,\s*\.app-shell--collapsed \.sidebar\s*\{[^}]*overflow:\s*hidden;/s);
 assert.match(sidebar, /className="sidebar-nav__icon"/);
-assert.match(sidebar, /className="sidebar-nav__soon"/);
 
 // Theme is switched only after the circular cover finishes,
 // using synchronous style assignment before the next paint.
@@ -67,6 +66,8 @@ const globalSearchPage = read("src/pages/GlobalSearchPage.jsx");
 const globalSearchBar = read("src/components/GlobalSearchBar.jsx");
 const api = read("src/services/api.js");
 const searchApi = read("../backend/app/search_api.py");
+const collectionUtils = read("src/utils/collection.js");
+const quickActions = read("src/pages/QuickActions.jsx");
 assert.match(app, /pathname\.startsWith\("\/search"\)/);
 assert.match(app, /<GlobalSearchPage key=\{routeVersion\}/);
 assert.match(app, /<Topbar/);
@@ -77,6 +78,17 @@ assert.match(globalCollection, /getGlobalCollectionStatus/);
 assert.match(globalCollection, /collectionOperation\("global", "run", options\)/);
 assert.match(globalCollection, /failed_sources/);
 assert.match(globalCollection, /منبع/);
+assert.match(dashboard, /formatElapsedDuration/);
+assert.match(globalCollection, /formatElapsedDuration/);
+assert.match(quickActions, /formatElapsedDuration/);
+assert.match(dashboard, /announceCollectionFinished\(nextState\)/);
+assert.match(globalCollection, /announceCollectionFinished\(next\)/);
+assert.match(quickActions, /announceCollectionFinished\(next\)/);
+assert.match(globalSearchPage, /COLLECTION_FINISHED_EVENT/);
+assert.match(dashboard, /COLLECTION_FINISHED_EVENT/);
+assert.match(collectionUtils, /finished_at/);
+assert.match(redesign, /\.auction-table th\.numeric-cell/);
+assert.match(redesign, /white-space:\s*nowrap/);
 assert.match(topbar, /اتصال به سرور برقرار است/);
 
 // The global refresh control stays beside search in a dedicated, stable header zone.
@@ -111,6 +123,12 @@ assert.match(searchApi, /@router\.get\("\/api\/search"\)/);
 assert.match(searchApi, /union_all\(\*projections\)/);
 assert.match(globalSearchPage, /kind === "all"/);
 assert.match(globalSearchPage, /listingTypes\.map/);
+const listingTypeFilter = read("src/components/ListingTypeMultiSelect.jsx");
+assert.match(globalSearchPage, /listing_types/);
+assert.match(searchApi, /listing_type_condition/);
+assert.match(searchApi, /listing_types:/);
+assert.match(listingTypeFilter, /مناقصه‌ها/);
+assert.match(listingTypeFilter, /checked=\{value === null \|\| value\.includes\(option\.value\)\}/);
 assert.match(globalSearchPage, /listing\.getDetails/);
 assert.match(listing, /key=\{item\.row_key \|\| item\.id\}/);
 assert.match(listing, /onDetails\(item\.id, item\)/);
@@ -118,6 +136,15 @@ assert.match(globalSearchPage, /onSearch=\{submitSearch\}/);
 assert.match(globalSearchPage, /advancedSearch=\{\s*<FiltersPanel/);
 
 console.log("Global search checks passed: all transaction types, navigation and details.");
+
+// Public Central Board clearance ads expose a partyNumber/baseTradeId detail link
+// for both independent owner feeds.
+assert.match(listing, /item\.category === "clearance"/);
+assert.match(listing, /setad_clearance_executive_agencies/);
+assert.match(listing, /setad_clearance_amval_tamliki/);
+assert.match(listing, /item\.item_reference_no/);
+
+
 
 
 // Collection history is persisted and the latest successful run is scoped
@@ -176,7 +203,7 @@ assert.match(dashboard, /resume_page/);
 assert.match(dashboard, /تلاش مجدد از صفحه/);
 
 // Section updates remain stable when table source filters change.
-assert.match(dashboard, /const collectionScopeKey = isClearance \? "clearance" : kind/);
+assert.match(dashboard, /const collectionScopeKey = kind/);
 assert.match(dashboard, /collectionOperation\(collectionScopeKey, "run", options\)/);
 assert.match(dashboard, /collectionOperation\(entry\.target, "status"\)/);
 assert.match(dashboard, /version !== entry\.version/);

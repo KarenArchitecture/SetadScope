@@ -1,0 +1,19 @@
+برای استخراج نسخه پرتابل:
+
+1. سویچ محیط به ورژن 3.12 پایتون
+  .\.venv-build312\Scripts\Activate.ps1
+
+2. استخراج
+  .\scripts\build-portable.ps1
+
+
+* محیط ذخیره سازی:
+  dist\SetadScope-Portable.zip
+
+
+3. بازگشت به محیط توسعه ورژن 3.15 پایتون
+  .\.venv\Scripts\Activate.ps1
+
+
+. خروج از محیط مجازی فعال
+  deactivate
