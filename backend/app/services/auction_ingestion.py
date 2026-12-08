@@ -53,18 +53,42 @@ def _date(obj: dict, key: str):
     return parse_setad_datetime(obj.get(key))
 
 
+def _document_deadline(record: dict, category: str) -> datetime | None:
+    """Read an explicit documents deadline from the source's supported payload shapes."""
+    if category == "clearance":
+        value = str(record.get("jalaliDocumentDeadlineDate") or "").replace(" - ", " ")
+        return parse_setad_datetime(value)
+
+    party = _dict(record.get("auctionParty"))
+    auction = (
+        _dict(party.get("auction")) if category == "movable"
+        else _dict(record.get("auction") or record.get("immovableAuction"))
+    )
+    details = party if category == "movable" else record
+    # Keep the canonical EAUC field first, then accept the equivalent date names
+    # used by other Setad response shapes. Dates may be on the auction, its party,
+    # or the grid row depending on category and endpoint.
+    for container in (auction, details, record):
+        for key in ("receiptDocumentDate", "documentsDeadlineDate", "documentDeadlineDate"):
+            value = parse_setad_datetime(container.get(key))
+            if value is not None:
+                return value
+    return None
+
+
 def _id(value):
     return str(value) if value is not None and value != "" else None
 
 
 def backfill_clearance_window_dates(db: Session) -> int:
-    """Repair announcement/deadline timestamps for already-imported Central Board cards."""
+    """Repair announcement, proposal, and document deadlines on Central Board cards."""
     missing_date = or_(
         Auction.site_show_start_at.is_(None),
         Auction.publish_start_at.is_(None),
         Auction.proposal_start.is_(None),
         Auction.proposal_deadline.is_(None),
         Auction.site_show_end_at.is_(None),
+        Auction.document_deadline.is_(None),
     )
     rows = db.scalars(
         select(Auction).where(Auction.category == "clearance", missing_date)
@@ -80,9 +104,7 @@ def backfill_clearance_window_dates(db: Session) -> int:
         date_deadline = parse_setad_datetime(
             str(record.get("jalaliSendDeadlineDate") or "").replace(" - ", " ")
         )
-        document_deadline = parse_setad_datetime(
-            str(record.get("jalaliDocumentDeadlineDate") or "").replace(" - ", " ")
-        )
+        document_deadline = _document_deadline(record, "clearance")
         source_created = _date(record, "insertDate")
         announcement = date_start or source_created
         values = {
@@ -99,6 +121,25 @@ def backfill_clearance_window_dates(db: Session) -> int:
                 setattr(row, field, value)
                 changed = True
         if changed:
+            updated_rows += 1
+    if updated_rows:
+        db.commit()
+    return updated_rows
+
+
+def backfill_document_deadlines(db: Session) -> int:
+    """Recover explicit EAUC document deadlines from already-stored raw rows."""
+    rows = db.scalars(
+        select(Auction).where(
+            Auction.document_deadline.is_(None),
+            or_(Auction.category.is_(None), Auction.category != "clearance"),
+        )
+    ).yield_per(500)
+    updated_rows = 0
+    for row in rows:
+        deadline = _document_deadline(_dict(row.raw_payload), row.category or "")
+        if deadline is not None:
+            row.document_deadline = deadline
             updated_rows += 1
     if updated_rows:
         db.commit()
@@ -214,7 +255,7 @@ def project_auction(
         # date, and its end is the proposal deadline.
         date_start = parse_setad_datetime(str(record.get("jalaliFromProposalDate") or "").replace(" - ", " "))
         date_deadline = parse_setad_datetime(str(record.get("jalaliSendDeadlineDate") or "").replace(" - ", " "))
-        doc_deadline = parse_setad_datetime(str(record.get("jalaliDocumentDeadlineDate") or "").replace(" - ", " "))
+        doc_deadline = _document_deadline(record, category)
         source_created = _date(record, "insertDate")
         announce = date_start or source_created
         last_modify = parse_setad_datetime(str(record.get("jalaliLastEditDate") or "").replace(" - ", " "))
@@ -231,7 +272,7 @@ def project_auction(
     else:
         date_start = _date(auction, "fromProposalDate")
         date_deadline = _date(auction, "toProposalDate")
-        doc_deadline = _date(auction, "receiptDocumentDate")
+        doc_deadline = _document_deadline(record, category)
         announce = _date(auction, "fromSiteShowDate")
         source_created = _date(auction, "createDate")
         last_modify = _date(auction, "lastModifyDate")

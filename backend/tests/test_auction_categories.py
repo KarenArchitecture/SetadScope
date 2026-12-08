@@ -113,6 +113,43 @@ def test_minor_root_schema():
     assert row["proposal_deadline"] is not None
 
 
+@pytest.mark.parametrize(
+    ("category", "record"),
+    [
+        ("movable", {
+            "auctionParty": {
+                "id": 71,
+                "auction": auction(),
+                "receiptDocumentDate": "1405/09/20 09:00:00",
+            },
+        }),
+        ("immovable", {
+            "id": 72,
+            "auction": auction(),
+            "documentsDeadlineDate": "1405/09/20 09:00:00",
+        }),
+        ("rental", {
+            "id": 73,
+            "auction": auction(),
+            "receiptDocumentDate": "1405/09/20 09:00:00",
+        }),
+        ("minor", {
+            "id": 74,
+            "auctionNo": 6005000000000001,
+            "title": "فروش چوب",
+            "receiptDocumentDate": "1405/09/20 09:00:00",
+        }),
+    ],
+)
+def test_eauc_document_deadline_is_read_from_source_payload_shapes(category, record):
+    from app.services.date_normalization import parse_setad_datetime
+
+    row, status = project_auction(record, category)
+
+    assert row is not None, status
+    assert row["document_deadline"] == parse_setad_datetime("1405/09/20 09:00:00")
+
+
 def test_clearance_cards_price_unit_and_jalali_deadline():
     raw = {
         "number": 3105001053005896,
