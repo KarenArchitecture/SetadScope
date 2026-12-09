@@ -6,6 +6,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-setadscope}
       POSTGRES_USER: ${POSTGRES_USER:-setad}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Create .env from .env.example}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-14103}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,7 +24,7 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "127.0.0.1:18080:8000"
+      - "127.0.0.1:${API_PORT:-14102}:8000"
     volumes:
       - ./data:/workspace/data
     depends_on:
@@ -57,7 +59,7 @@ services:
       VITE_HOST: "0.0.0.0"
       API_PROXY_TARGET: "http://api:8000"
     ports:
-      - "127.0.0.1:15173:5173"
+      - "127.0.0.1:${FRONTEND_PORT:-14101}:5173"
     depends_on:
       api:
         condition: service_healthy
