@@ -173,6 +173,61 @@ def test_clearance_date_backfill_repairs_existing_rows_and_is_idempotent(sqlite_
         assert backfill_clearance_window_dates(db) == 0
 
 
+def test_clearance_backfill_runs_when_only_document_deadline_is_missing(sqlite_engine):
+    from app.services.auction_ingestion import backfill_clearance_window_dates
+    from app.services.date_normalization import parse_setad_datetime
+
+    with Session(sqlite_engine) as db:
+        row = Auction(
+            source="setad_clearance_executive_agencies",
+            source_party_id="document-only-backfill",
+            category="clearance",
+            collection_group="executive_agencies",
+            site_show_start_at=parse_setad_datetime("1405/09/16 08:30"),
+            publish_start_at=parse_setad_datetime("1405/09/16 08:30"),
+            proposal_start=parse_setad_datetime("1405/09/16 08:30"),
+            proposal_deadline=parse_setad_datetime("1405/09/16 09:30"),
+            site_show_end_at=parse_setad_datetime("1405/09/16 09:30"),
+            document_deadline=None,
+            raw_payload={"jalaliDocumentDeadlineDate": "1405/09/16 - 08:00"},
+        )
+        db.add(row)
+        db.commit()
+        row_id = row.id
+
+    with Session(sqlite_engine) as db:
+        assert backfill_clearance_window_dates(db) == 1
+        assert db.get(Auction, row_id).document_deadline == parse_setad_datetime("1405/09/16 08:00")
+
+
+def test_eauc_backfill_recovers_document_deadline_for_existing_auction(sqlite_engine):
+    from app.services.auction_ingestion import backfill_document_deadlines
+    from app.services.date_normalization import parse_setad_datetime
+
+    with Session(sqlite_engine) as db:
+        row = Auction(
+            source="setad_main_estate",
+            source_party_id="eauc-document-backfill",
+            category="movable",
+            document_deadline=None,
+            raw_payload={
+                "auctionParty": {
+                    "id": 71,
+                    "auction": {},
+                    "receiptDocumentDate": "1405/09/20 09:00:00",
+                },
+            },
+        )
+        db.add(row)
+        db.commit()
+        row_id = row.id
+
+    with Session(sqlite_engine) as db:
+        assert backfill_document_deadlines(db) == 1
+        assert db.get(Auction, row_id).document_deadline == parse_setad_datetime("1405/09/20 09:00:00")
+        assert backfill_document_deadlines(db) == 0
+
+
 def test_clearance_window_remains_active_until_end_then_is_purged(sqlite_engine):
     from app.services.retention import deadline_status, purge_expired
 
