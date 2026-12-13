@@ -332,6 +332,9 @@ def test_saved_keyword_settings_affect_next_auction_import(tmp_path):
             assert row is not None
             assert row.matched_keywords == ["آلومینیوم"]
     finally:
+        from app.services.keyword_matching import KEYWORDS
+        from app.services.keyword_reindex import reindex_keyword_matches
+
         with SessionLocal() as db:
             db.execute(delete(Auction).where(Auction.source_party_id == "73000099"))
             setting = db.get(AppSetting, SETTING_KEY)
@@ -340,6 +343,10 @@ def test_saved_keyword_settings_affect_next_auction_import(tmp_path):
                     db.delete(setting)
             elif setting is not None:
                 setting.value = previous
+            # The settings endpoint reindexes every stored notice. Restore those
+            # matches as well, so later tests inspect the original dataset.
+            restored_words = tuple(previous["keywords"]) if previous else KEYWORDS
+            reindex_keyword_matches(db, restored_words)
             db.commit()
 
 
