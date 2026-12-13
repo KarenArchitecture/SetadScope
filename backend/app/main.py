@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.board_api import router as board_router
 from app.raw_cleanup import prune_previous_runs
 from app.db.models import Auction, AppSetting, CollectionOperation, IngestionRun, Tender
 from app.services.date_normalization import TEHRAN, parse_filter_bound, persian_timestamp
@@ -110,6 +111,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="SetadScope API", version="0.5.0", lifespan=lifespan)
+app.include_router(board_router)
 app.include_router(global_search_router)
 app.include_router(tenders_router)
 app.include_router(excel_router)

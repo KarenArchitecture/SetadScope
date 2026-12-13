@@ -1,0 +1,41 @@
+.board-page { max-width: none; }
+.board-page .page-heading, .board-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.board-tools, .board-info {
+  padding: 15px 20px;
+  font-size: 12px;
+  line-height: 2;
+  color: var(--text-secondary);
+}
+.board-page > .board-info { margin-bottom: 16px; }
+.board-info progress { width: 100%; accent-color: var(--accent); }
+.board-info [role="alert"] { color: var(--text-primary); }
+.board-tools select {
+  background: var(--surface-soft);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px;
+  font: inherit;
+  max-width: 100%;
+}
+.board-scroll { overflow-x: auto; }
+.board-scroll table {
+  width: 100%;
+  min-width: 1060px;
+  border-collapse: collapse;
+  color: var(--text-primary);
+  text-align: right;
+  font-size: 12px;
+  line-height: 1.9;
+}
+.board-scroll th { background: var(--surface-soft); white-space: nowrap; }
+.board-scroll :is(td, th) { border-top: 1px solid var(--border); padding: 12px; }
+.board-scroll td:first-child { width: 25%; overflow-wrap: anywhere; }
+.board-scroll td[dir="ltr"] { text-align: center; white-space: nowrap; }
+.board-scroll small { display: block; text-align: right; color: var(--text-muted); }
+.board-scroll tbody tr:hover { background: var(--surface-hover); }

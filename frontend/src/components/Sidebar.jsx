@@ -1,4 +1,4 @@
-import { Activity, House, ChevronsLeft, ChevronsRight, Files, Settings2 } from "lucide-react";
+import { Activity, ClipboardList, House, ChevronsLeft, ChevronsRight, Files, Settings2 } from "lucide-react";
 
 import { dashboardListings } from "../listingTypes";
 
@@ -6,6 +6,7 @@ const LINKS = [
   { page: "quick", path: "/", title: "خانه", icon: House },
   { page: "search", path: "/search", title: "همه آگهی‌ها", icon: Files },
   ...dashboardListings,
+  { page: "board", path: "/board", title: "برد متمرکز", icon: ClipboardList },
   { page: "settings", path: "/settings", title: "تنظیمات", icon: Settings2 },
 ];
 

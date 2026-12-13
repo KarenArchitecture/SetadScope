@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { dashboardListings, defaultListing } from "./listingTypes";
 import QuickActions from "./pages/QuickActions";
+import BoardPage from "./pages/BoardPage";
 import Settings from "./pages/Settings";
 import ThemeTransition from "./components/ThemeTransition";
 import GlobalSearchPage from "./pages/GlobalSearchPage";
@@ -10,6 +11,7 @@ import Topbar from "./components/Topbar";
 import { getApiHealth } from "./services/api";
 
 function resolvePage() {
+  if (window.location.pathname.startsWith("/board")) return "board";
   if (window.location.pathname.startsWith("/search")) return "search";
   if (["/", "/quick"].includes(window.location.pathname)) return "quick";
   if (window.location.pathname.startsWith("/settings")) return "settings";
@@ -156,7 +158,8 @@ export default function App() {
             initialQuery={initialQuery}
           />
           <QuickActions onNavigate={navigate} visible={page === "quick"} />
-          {page === "quick" ? null : page === "settings"
+          {page === "board" && <BoardPage />}
+          {page === "quick" || page === "board" ? null : page === "settings"
             ? <Settings key={routeVersion} theme={theme} onThemeToggle={onThemeToggle} />
             : page === "search"
               ? <GlobalSearchPage key={routeVersion} query={initialQuery} onQueryChange={updateTableQuery} />

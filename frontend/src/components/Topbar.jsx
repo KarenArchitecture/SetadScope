@@ -7,6 +7,7 @@ import { dashboardListings } from "../listingTypes";
 const PAGE_TITLES = {
   ...Object.fromEntries(dashboardListings.map(({ page, title }) => [page, title])),
   search: "همه آگهی‌ها",
+  board: "برد متمرکز",
   quick: "خانه",
   settings: "تنظیمات",
 };

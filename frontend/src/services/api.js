@@ -157,3 +157,9 @@ export async function cleanupDatabase() {
   const response = await api.post("/api/settings/database/cleanup", { confirmed: true });
   return response.data;
 }
+
+export const boardApi = {
+  refresh: () => api.post("/api/board/refresh").then(({ data }) => data),
+  status: () => api.get("/api/board/status").then(({ data }) => data),
+  results: () => api.get("/api/board/results").then(({ data }) => data),
+};

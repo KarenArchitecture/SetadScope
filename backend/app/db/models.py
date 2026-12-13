@@ -187,3 +187,15 @@ class CollectionOperation(Base):
     __table_args__ = (
         Index("ix_collection_operations_scope_status_finished", "scope", "status", "finished_at"),
     )
+
+
+class BoardSearch(Base):
+    """Single independent job with its last complete result snapshot."""
+
+    __tablename__ = "board_search"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(32))
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    progress: Mapped[dict] = mapped_column(json_document_type())
+    snapshot: Mapped[dict] = mapped_column(json_document_type())
