@@ -184,7 +184,7 @@ def listing(item, index, words):
     )
     party = str(card.get("partyNumber") or "")
     link = None
-    if code in ("342", "343") and party.isascii() and party.isdigit() and len(party) <= 40:
+    if code in ("341", "342", "343") and party.isascii() and party.isdigit() and len(party) <= 40:
         link = build_centralboard_detail_url(party)
     return {
         "record_type": "board", "id": item.get("id", str(index)), "keywords": item["keywords"],
@@ -245,7 +245,7 @@ def export_board(payload: BoardExport, db: Session = Depends(get_db),
     if not ids or any(key not in by_id for key in ids):
         raise HTTPException(409, "ردیف‌های انتخابی در دسترس نیستند.")
     headers = ["نوع معامله", "دسته", "شماره معامله", "عنوان", "کلیدواژه‌ها", "سازمان",
-               "استان", "شهر", "مبلغ پایه (ریال)", "تاریخ اعلام", "مهلت اسناد", "مهلت پیشنهاد", "وضعیت"]
+               "استان", "شهر", "مبلغ پایه (ریال)", "تاریخ اعلام", "مهلت اسناد", "مهلت پیشنهاد", "وضعیت", "لینک آگهی"]
 
     def rows():
         for index, key in enumerate(ids):
@@ -259,15 +259,15 @@ def export_board(payload: BoardExport, db: Session = Depends(get_db),
                 "، ".join(row["keywords"]), row["organization"], row["province"], row["city"],
                 row["price"], persian_timestamp(row["announcement"]),
                 persian_timestamp(row["documents_deadline"]), persian_timestamp(row["deadline"]),
-                "منتشر شده" if row["state"] == "PUBLISHED" else "نامعلوم",
+                "منتشر شده" if row["state"] == "PUBLISHED" else "نامعلوم", row["source_url"],
             ]
             yield ["'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")) else v
                    for v in values]
         if progress:
             progress.snapshot = ProgressSnapshot("finalizing", len(ids), len(ids))
 
-    stream = build_excel("برد متمرکز", "SetadScopeBoard", headers, rows(),
-                         [16, 30, 26, 60, 35, 42, 22, 22, 28, 26, 26, 26, 18], numeric_columns=(9,))
+    stream = build_excel("خرید", "SetadScopeBoard", headers, rows(),
+                         [16, 30, 26, 60, 35, 42, 22, 22, 28, 26, 26, 26, 18, 22], numeric_columns=(9,))
     return Response(stream.getvalue(),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={**NO_CACHE, "Content-Disposition": "attachment; filename=setadscope_board.xlsx"})

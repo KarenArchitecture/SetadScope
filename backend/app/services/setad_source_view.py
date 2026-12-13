@@ -21,6 +21,28 @@ DETAIL_PATHS = {
 }
 
 
+CLEARANCE_SOURCES = {
+    "executive_agencies": "setad_clearance_executive_agencies",
+    "amval_tamliki": "setad_clearance_amval_tamliki",
+}
+EAUC_SOURCES = {"setad_main_estate", "setad_immovable", "setad_rental", "setad_minor"}
+
+
+def auction_detail_link(request, record_id, group, source, category, auction_id, reference):
+    """Prefer a public URL. EAUC details require SetadScope's session-backed view."""
+    if category == "clearance":
+        if not source or source != CLEARANCE_SOURCES.get(group):
+            return None
+        try:
+            return build_centralboard_detail_url(reference)
+        except SetadSourceError:
+            return None
+    if group == "executive_agencies" and source in EAUC_SOURCES and auction_id:
+        url = request.url_for("get_auction_source_view", auction_id=record_id)
+        return str(url.include_query_params(notice=auction_id))
+    return None
+
+
 class SetadSourceError(RuntimeError):
     pass
 

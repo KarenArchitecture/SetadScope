@@ -13,7 +13,8 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: apiTarget,
-        changeOrigin: true,
+        // Keep the browser host and published port for absolute Excel links.
+        changeOrigin: false,
       },
     },
   },

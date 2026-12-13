@@ -5,10 +5,11 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from sqlalchemy import and_, case, false, func, or_, select, union_all
 from sqlalchemy.orm import Session
 
+from app.services.setad_source_view import auction_detail_link
 from app.listing_types import LISTING_TYPES
 from app.services.date_normalization import persian_timestamp
 from app.db.session import get_db
@@ -315,6 +316,7 @@ def global_search(
 @router.get("/api/search/export.xlsx")
 @router.post("/api/search/export.xlsx")
 def export_global_search(
+    request: Request,
     search: str | None = None,
     kind: str = "all",
     source: str | None = None,
@@ -400,7 +402,7 @@ def export_global_search(
         "نوع معامله", "دسته مزایده", "منبع", "شماره آگهی",
         "عنوان", "سازمان برگزارکننده", "استان", "شهر",
         "تاریخ اعلام", "مهلت پیشنهاد", "مبلغ پایه", "مبلغ ودیعه",
-        "واحد پول", "وضعیت", "نوع فراخوان", "مهلت دریافت اسناد",
+        "واحد پول", "وضعیت", "نوع فراخوان", "مهلت دریافت اسناد", "لینک آگهی",
     ]
 
     def export_rows():
@@ -427,11 +429,15 @@ def export_global_search(
                 excel_safe("منتشر شده" if normalize_state(row["state"]) == "PUBLISHED" else "نامعلوم"),
                 excel_safe(row["type_name"]),
                 persian_timestamp(row["documents_deadline_at"]),
+                auction_detail_link(
+                    request, row["record_id"], row["collection_group"], row["source"],
+                    row["category"], row["auction_id"], row["item_reference_no"],
+                ) if record_type == "auction" else None,
             ]
 
     return excel_download(
         db, query, progress, "setadscope_global.xlsx",
         "تمام معاملات", "SetadScopeGlobal", headers, export_rows,
-        widths=[15, 18, 36, 24, 54, 38, 20, 20, 25, 25, 27, 27, 16, 20, 26, 25],
+        widths=[15, 18, 36, 24, 54, 38, 20, 20, 25, 25, 27, 27, 16, 20, 26, 25, 22],
         numeric_columns=(11, 12),
     )

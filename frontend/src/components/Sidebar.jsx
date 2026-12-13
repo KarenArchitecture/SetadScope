@@ -6,7 +6,7 @@ const LINKS = [
   { page: "quick", path: "/", title: "خانه", icon: House },
   { page: "search", path: "/search", title: "همه آگهی‌ها", icon: Files },
   ...dashboardListings,
-  { page: "board", path: "/board", title: "برد متمرکز", icon: ClipboardList },
+  { page: "board", path: "/board", title: "خرید", icon: ClipboardList },
   { page: "settings", path: "/settings", title: "تنظیمات", icon: Settings2 },
 ];
 

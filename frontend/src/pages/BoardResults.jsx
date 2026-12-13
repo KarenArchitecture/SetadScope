@@ -47,7 +47,7 @@ const fields = [
   ["price", "مبلغ پایه (ریال)", "145px", "numeric-cell"],
   ["announcement", "تاریخ اعلام", "105px", "date-cell"],
   ["documents_deadline", "مهلت اسناد", "105px", "date-cell"],
-  ["deadline", "مهلت پیشنهاد", "120px", "date-cell deadline-column"], ["state", "وضعیت", "76px"],
+  ["deadline", "مهلت پیشنهاد", "120px", "date-cell deadline-column"], ["state", "وضعیت", "100px", "board-state"],
 ];
 
 const columns = fields.map(([key, label, width, className]) => ({
@@ -183,8 +183,8 @@ export default function BoardResults({ data, previous, onPrevious }) {
       </section>
       {data?.items.length > 0 && !items.some((row) => row.announcement) && (params.today_only || params.announcement_from || params.announcement_to) && <p className="board-info">برای این دریافت تاریخ اعلام موجود نیست. برای دیدن آگهی‌ها فیلتر تاریخ اعلام را بردارید.</p>}
       <ListingTable
-        eyebrow={data?.partial ? "دریافت جاری · نتایج تا این لحظه" : data?.updated ? "آخرین دریافت کامل" : "برد متمرکز"}
-        title="فهرست آگهی‌های برد" columns={columns} items={visible} loading={false}
+        eyebrow={data?.partial ? "دریافت جاری · نتایج تا این لحظه" : data?.updated ? "آخرین دریافت کامل" : "خرید"}
+        title="فهرست آگهی‌های خرید" columns={columns} items={visible} loading={false}
         page={current} pages={pages} total={rows.length} pageSize={size} onPageChange={setPage}
         onPageSizeChange={(value) => { setSize(value); setPage(1); }}
         selectedKeys={chosen} onToggleSelection={(id, checked) => toggle([id], checked)}

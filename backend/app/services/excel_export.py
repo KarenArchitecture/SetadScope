@@ -83,6 +83,8 @@ def build_excel(
 
             if isinstance(cell.value, str) and cell.value.startswith(("https://", "http://")):
                 cell.hyperlink = cell.value
+                if headers[index] == "لینک آگهی":
+                    cell.value = "مشاهده آگهی"
                 cell.font = link_font
 
             # Avoid enormous rows while showing several lines of long descriptions.

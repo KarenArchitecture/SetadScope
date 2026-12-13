@@ -287,7 +287,7 @@ def export_tenders(
     headers = [
         "شماره مناقصه", "عنوان", "نوع فراخوان", "سازمان",
         "استان", "شهر", "شرح", "تاریخ انتشار", "مهلت دریافت اسناد",
-        "مهلت پیشنهاد", "تاریخ بازگشایی", "وضعیت",
+        "مهلت پیشنهاد", "تاریخ بازگشایی", "وضعیت", "لینک آگهی",
     ]
 
     def export_rows():
@@ -305,12 +305,13 @@ def export_tenders(
                 persian_timestamp(row.proposal_deadline_at or row.proposal_deadline_date),
                 persian_timestamp(row.opening_at or row.opening_date),
                 excel_safe("منتشر شده" if normalize_state(row.state) == "PUBLISHED" else "نامعلوم"),
+                None,  # Tender listings have no public detail link yet.
             ]
 
     return excel_download(
         db, query, progress, "setadscope_tenders.xlsx",
         "مناقصه‌ها", "SetadScopeTenders", headers, export_rows,
-        widths=[24, 53, 28, 40, 21, 21, 66, 25, 25, 25, 25, 20],
+        widths=[24, 53, 28, 40, 21, 21, 66, 25, 25, 25, 25, 20, 22],
     )
 
 

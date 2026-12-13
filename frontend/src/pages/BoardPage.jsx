@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Clock, Check, RefreshCw, RotateCw, PauseCircle } from "lucide-react";
+import { notifyToast } from "../utils/toast";
 import BoardResults from "./BoardResults";
 import { boardApi } from "../services/api";
 import "../components/CollectionWait.css";
@@ -112,7 +113,7 @@ function BoardProgress({ job, data, starting, onResume }) {
                 <RotateCw size={16} />{starting ? "در حال اتصال…" : opened === job.token ? "بررسی دسترسی و ادامه" : "ادامه از همین صفحه"}
               </button>
             </div>
-          </> : <p>برای این اجرا صفحه‌ای ذخیره نشده است. به‌روزرسانی برد را دوباره شروع کنید.</p>}
+          </> : <p>برای این اجرا صفحه‌ای ذخیره نشده است. به‌روزرسانی را دوباره شروع کنید.</p>}
         </div>}
       </>}
       <div className="board-queue">
@@ -135,6 +136,7 @@ export default function BoardPage() {
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const [previous, setPrevious] = useState(false);
+  const pendingResume = useRef(null);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -147,6 +149,18 @@ export default function BoardPage() {
       try {
         const status = await boardApi.status();
         if (!active) return;
+        const before = pendingResume.current;
+        if (before) {
+          // A 202 only claims the job. Wait for a page to be saved.
+          const advanced = status.completed > before.completed ||
+            (status.completed === before.completed && status.page_done > (before.page_done ?? 0));
+          if (status.started !== before.started || status.error) {
+            pendingResume.current = null;
+          } else if (advanced) {
+            pendingResume.current = null;
+            notifyToast("success", "دسترسی به ستاد برقرار شد و دریافت آگهی‌ها ادامه یافت.");
+          }
+        }
         setJob({ ...status, checkedAt: Date.now() });
         if (first || (!status.running && !status.token) || (status.running && !previous && status.requests !== lastRequest && Date.now() - lastRead >= 5000)
             || (status.token && status.token !== lastToken)) {
@@ -167,7 +181,7 @@ export default function BoardPage() {
         }
       } catch {
         if (!active) return;
-        setError("دریافت وضعیت برد ناموفق بود. در حال تلاش مجدد…");
+        setError("دریافت وضعیت جست‌وجو ناموفق بود. در حال تلاش مجدد…");
         timer = setTimeout(() => poll(true), 5000);
       }
     }
@@ -179,7 +193,9 @@ export default function BoardPage() {
     if (!resume && job.token && !window.confirm("جست‌وجوی نیمه‌تمام کنار گذاشته شود و جست‌وجوی جدید از ابتدا شروع شود؟")) return;
     setStarting(true);
     try {
-      setJob(await (resume ? boardApi.resume(job.token) : boardApi.refresh()));
+      const next = resume ? await boardApi.resume(job.token) : await boardApi.refresh();
+      pendingResume.current = resume ? next : null;
+      setJob(next);
       if (!resume) setPrevious(false);
       setVersion((value) => value + 1);
     } catch (err) {
@@ -194,12 +210,12 @@ export default function BoardPage() {
     <div className="dashboard-content global-search-content board-page">
       <section className="page-heading">
         <div>
-          <h1>برد متمرکز</h1>
+          <h1>خرید</h1>
           <p>{data?.updated ? "آخرین دریافت کامل " + date.format(new Date(data.updated)) : "جست‌وجو با کلیدواژه‌های تنظیمات"}</p>
         </div>
         <button className={job.token ? "button button--secondary" : "button button--primary"} onClick={() => refresh()} disabled={!data || starting || job.running || job.manual_at > job.server_time}>
           <RefreshCw size={16} className={job.running ? "spin" : ""} />
-          {job.running ? "در حال جست‌وجو" : job.token ? "شروع از ابتدا" : "به‌روزرسانی برد"}
+          {job.running ? "در حال جست‌وجو" : job.token ? "شروع از ابتدا" : "به‌روزرسانی خرید"}
         </button>
       </section>
       {error && <p role="alert" className="board-info">{error}</p>}

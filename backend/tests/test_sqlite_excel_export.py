@@ -39,7 +39,7 @@ def client_with_data(sqlite_engine, monkeypatch):
                     base_total_price=Decimal("1250000"), trust_amount=Decimal("250000"),
                     description="شرح داخلی برای تست", matched_keywords=["چوب"], raw_payload={}),
             Auction(source_party_id="export-clearance", auction_no="3105091263000009",
-                    title="حراج چوب", category="clearance",
+                    title="حراج چوب", category="clearance", item_reference_no="1406146",
                     source="setad_clearance_executive_agencies", province="گلستان",
                     state="PUBLISHED", has_keyword_match=True,
                     site_show_start_at=now, proposal_deadline=now + timedelta(days=2),
@@ -91,6 +91,19 @@ def test_excel_download_routes(client_with_data, route, params, identity_column,
         sheet = workbook.active
         rows = list(sheet.values)
         assert {row[identity_column] for row in rows[1:]} == expected
+        assert rows[0][-1] == "لینک آگهی"
+        for row in sheet.iter_rows(min_row=2):
+            link = row[-1]
+            number = row[identity_column].value
+            if number == "T-2026-001":
+                assert link.hyperlink is None and link.value is None
+            elif number == "3105091263000009":
+                assert link.value == "مشاهده آگهی"
+                assert "baseTradeId=1406146&" in link.hyperlink.target
+                assert link.hyperlink.target.endswith("#/baseTradeDetail-0")
+            else:
+                assert link.hyperlink.target.startswith("http://testserver/api/auctions/")
+                assert link.hyperlink.target.endswith("/source-view?notice=545030")
         assert sheet.sheet_view.rightToLeft
         assert sheet.freeze_panes == "C2"
     finally:
@@ -107,7 +120,7 @@ def test_auction_excel_uses_business_columns_and_includes_document_deadline_and_
     assert headers == [
         "شماره مزایده / حراج", "دسته", "عنوان", "عنوان مورد", "سازمان", "استان", "شهر",
         "تاریخ اعلام در سایت", "مهلت پیشنهاد", "مهلت دریافت اسناد",
-        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع",
+        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع", "لینک آگهی",
     ]
     row = list(sheet.values)[1]
     assert row[9]
@@ -378,3 +391,23 @@ def test_global_search_source_view_identity_and_failure_page(client_with_data, m
     assert detail.headers["content-type"].startswith("text/html")
     assert "3105091263000008" in detail.text
     assert "نه پاسخ زنده" in detail.text
+
+
+def test_board_clearance_link_matches_workbook(monkeypatch):
+    from app import board_api
+
+    item = {"card": {"tagCode": 341, "partyNumber": "1406146", "number": "3005106161000229"},
+            "keywords": ["اشجار"]}
+    row = board_api.listing(item, 0, ["اشجار"])
+    assert row["source_url"] == (
+        "https://fe.setadiran.ir/setadproposal/public?appType=955&tradeType=1063"
+        "&baseTradeId=1406146&comeFromApp=board&page=tradeDetail#/baseTradeDetail-0"
+    )
+    monkeypatch.setattr(board_api, "board_rows", lambda db, batch: {"items": [row]})
+    payload = board_api.BoardExport(ids=[row["id"]], batch="test")
+    response = board_api.export_board(payload, db=None, progress=None)
+    sheet = load_workbook(BytesIO(response.body)).active
+    assert sheet.cell(1, sheet.max_column).value == "لینک آگهی"
+    assert sheet.cell(2, sheet.max_column).hyperlink.target == row["source_url"]
+    item["card"]["partyNumber"] = None
+    assert board_api.listing(item, 0, [])["source_url"] is None

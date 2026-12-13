@@ -14,7 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import case, String, cast, func, or_, select
@@ -49,6 +49,7 @@ from app.services.listing_filters import (
 )
 from app.services.retention import clear_database, deadline_status, future_deadline, purge_expired
 from app.services.setad_source_view import (
+    CLEARANCE_SOURCES, EAUC_SOURCES, auction_detail_link,
     SetadSourceError,
     build_centralboard_detail_url,
     fetch_notice_view,
@@ -1697,6 +1698,7 @@ def get_auctions(
 @app.get("/api/auctions/export.xlsx")
 @app.post("/api/auctions/export.xlsx")
 def export_auctions(
+    request: Request,
     status: Literal["active", "archive", "all"] = "all",
     search: str | None = None,
     category: AuctionCategory | Literal["all"] = "movable",
@@ -1742,7 +1744,7 @@ def export_auctions(
     headers = [
         "شماره مزایده / حراج", "دسته", "عنوان", "عنوان مورد", "سازمان", "استان", "شهر",
         "تاریخ اعلام در سایت", "مهلت پیشنهاد", "مهلت دریافت اسناد",
-        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع",
+        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع", "لینک آگهی",
     ]
 
     def export_rows():
@@ -1757,12 +1759,14 @@ def export_auctions(
                 a.base_total_price, a.trust_amount,
                 persian_timestamp(a.winner_announce_at), persian_timestamp(a.opening_at),
                 excel_safe(a.source_url),
+                auction_detail_link(request, a.id, a.collection_group, a.source, a.category,
+                                    a.auction_id, a.item_reference_no),
             ]
 
     return excel_download(
         db, query, progress, "setadscope_auctions.xlsx",
         "مزایده‌ها", "SetadScopeAuctions", headers, export_rows,
-        widths=[26, 17, 52, 44, 38, 20, 20, 25, 25, 25, 27, 27, 25, 25, 52],
+        widths=[26, 17, 52, 44, 38, 20, 20, 25, 25, 25, 27, 27, 25, 25, 52, 22],
         numeric_columns=(11, 12),
     )
 
@@ -1776,15 +1780,15 @@ def get_auction(auction_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/api/auctions/{auction_id}/source-view", response_class=HTMLResponse)
-def get_auction_source_view(auction_id: int, db: Session = Depends(get_db)):
+def get_auction_source_view(auction_id: int, db: Session = Depends(get_db), notice: str | None = None):
     row = db.get(Auction, auction_id)
     if row is None or deadline_status(row.proposal_deadline) != "active":
         raise HTTPException(status_code=404, detail="Auction listing not found")
+    # An old workbook must never open a different listing after a database reset.
+    if notice is not None and notice != str(row.auction_id):
+        raise HTTPException(status_code=404, detail="Auction listing not found")
     if row.category == "clearance":
-        expected_source = {
-            "executive_agencies": "setad_clearance_executive_agencies",
-            "amval_tamliki": "setad_clearance_amval_tamliki",
-        }.get(row.collection_group)
+        expected_source = CLEARANCE_SOURCES.get(row.collection_group)
         if expected_source is None or row.source != expected_source:
             raise HTTPException(status_code=422, detail="لینک مستقیم این منبع در دسترس نیست.")
 
@@ -1806,7 +1810,7 @@ def get_auction_source_view(auction_id: int, db: Session = Depends(get_db)):
     if (
         row.collection_group != "executive_agencies"
         or row.category == "clearance"
-        or row.source not in {"setad_main_estate", "setad_immovable", "setad_rental", "setad_minor"}
+        or row.source not in EAUC_SOURCES
         or not row.auction_id
     ):
         raise HTTPException(status_code=422, detail="لینک مستقیم این منبع در دسترس نیست.")

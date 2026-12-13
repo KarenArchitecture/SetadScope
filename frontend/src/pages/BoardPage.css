@@ -16,7 +16,21 @@
 .board-paused a { color: var(--accent); }
 .board-page .listing-type-filter__options { max-height: 260px; overflow-y: auto; }
 .board-page .table-export-actions { flex-wrap: wrap; }
+.board-page .auction-table .board-state,
+.board-page .auction-table .deadline-column,
 .board-page .deadline-cell { text-align: center; }
+.board-page .auction-table .board-state { padding-inline: 4px; }
+.board-page .board-state .table-sort,
+.board-page .deadline-column .table-sort { justify-content: center; margin-inline: auto; }
+.board-page .board-state .state-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  padding: 5px 9px;
+  line-height: 1.7;
+  border-radius: 999px;
+}
 .board-page .board-report {
   padding: clamp(16px, 2vw, 28px);
   margin-bottom: 20px;
