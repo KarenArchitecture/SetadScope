@@ -2,6 +2,8 @@
 import re
 import unicodedata
 
+MATCHER_VERSION = 2
+
 KEYWORDS = (
     "تراورس", "صنوبر", "درخت", "درختان", "جنگل", "چوب", "چوب آلات",
     "اشجار", "برگ", "نهال", "منابع طبیعی", "پروانه قطع",
@@ -16,6 +18,21 @@ def normalize_fa(value: object) -> str:
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
     return _SPACES.sub(" ", text).strip().casefold()
 
+_PERSIAN_SUFFIXES = ("هایی", "های", "ها", "انی", "ان", "ات", "ی")
+
+
+def _keyword_pattern(keyword: str) -> re.Pattern[str]:
+    normalized = normalize_fa(keyword)
+    # A single word such as جنگل should also match جنگلی. Phrase keywords retain
+    # exact phrase semantics, while word boundaries prevent unrelated substrings.
+    suffix_pattern = ""
+    if normalized and " " not in normalized:
+        suffixes = "|".join(re.escape(suffix) for suffix in _PERSIAN_SUFFIXES)
+        suffix_pattern = rf"(?:{suffixes})?"
+    return re.compile(r"(?<!\w)" + re.escape(normalized) + suffix_pattern + r"(?!\w)")
+
+
 def matched_keywords(*texts: object, keywords: tuple[str, ...] | list[str] | None = None) -> list[str]:
     text = normalize_fa(" ".join(str(v or "") for v in texts))
-    return [word for word in (KEYWORDS if keywords is None else keywords) if re.search(r"(?<!\w)" + re.escape(normalize_fa(word)) + r"(?!\w)", text)]
+    configured = KEYWORDS if keywords is None else keywords
+    return [word for word in configured if _keyword_pattern(word).search(text)]

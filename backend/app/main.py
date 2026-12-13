@@ -38,6 +38,7 @@ from app.services.auction_ingestion import (
 from app.auction_category_jobs import category_raw_dir, latest_category_files, partial_category_files
 from app.excel_api import ExportProgress, excel_download, router as excel_router, track_excel_export
 from app.services.keyword_settings import SETTING_KEY, configured_keywords, validate_keywords
+from app.services.keyword_reindex import ensure_keyword_match_index, reindex_keyword_matches
 from app.services.listing_filters import (
     announced_today,
     date_range,
@@ -73,6 +74,11 @@ async def lifespan(_app: FastAPI):
                 logging.getLogger(__name__).info(
                     "Backfilled document deadlines for %s existing auction notices",
                     repaired_documents,
+                )
+            reindexed = ensure_keyword_match_index(db)
+            if reindexed:
+                logging.getLogger(__name__).info(
+                    "Reindexed existing keyword matches: %s", reindexed,
                 )
     except Exception:
         logging.getLogger(__name__).exception("Initial auction date backfill failed; will retry on next start")
@@ -1129,6 +1135,7 @@ def put_keyword_settings(payload: KeywordSettingsPayload, db: Session = Depends(
         db.add(setting)
     else:
         setting.value = {"keywords": words}
+    reindex_keyword_matches(db, tuple(words))
     db.commit()
     return {"keywords": words}
 
