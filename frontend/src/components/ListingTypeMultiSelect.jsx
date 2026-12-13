@@ -13,10 +13,10 @@ function formatNumber(value) {
   return new Intl.NumberFormat("fa-IR").format(value);
 }
 
-export default function ListingTypeMultiSelect({ kind, categories = [], value, onChange }) {
+export default function ListingTypeMultiSelect({ kind, categories = [], value, onChange, label }) {
   const root = useRef(null);
   const [open, setOpen] = useState(false);
-  const auctionOptions = categories.length ? categories : FALLBACK_CATEGORIES;
+  const auctionOptions = label || categories.length ? categories : FALLBACK_CATEGORIES;
   const allOptions = [...auctionOptions, { value: "tender", label: "مناقصه‌ها" }];
   const visibleOptions = kind === "all" ? allOptions : auctionOptions;
   const selectedCount = visibleOptions.filter((option) =>
@@ -24,7 +24,7 @@ export default function ListingTypeMultiSelect({ kind, categories = [], value, o
   ).length;
   const allVisibleSelected = selectedCount === visibleOptions.length;
   const summary = value === null || (kind !== "all" && allVisibleSelected)
-    ? (kind === "all" ? "همه معاملات" : "همه انواع مزایده")
+    ? (label ? "همه" : kind === "all" ? "همه معاملات" : "همه انواع مزایده")
     : formatNumber(selectedCount) + " از " + formatNumber(visibleOptions.length) + " انتخاب";
 
   useEffect(() => {
@@ -50,11 +50,11 @@ export default function ListingTypeMultiSelect({ kind, categories = [], value, o
     const next = current.includes(optionValue)
       ? current.filter((item) => item !== optionValue)
       : [...current, optionValue];
-    onChange(kind === "all" && next.length === allOptions.length ? null : next);
+    onChange((kind === "all" || label) && next.length === visibleOptions.length ? null : next);
   }
 
   function selectAll() {
-    onChange(kind === "all" ? null : auctionOptions.map((option) => option.value));
+    onChange(kind === "all" || label ? null : auctionOptions.map((option) => option.value));
   }
 
   return (
@@ -65,17 +65,17 @@ export default function ListingTypeMultiSelect({ kind, categories = [], value, o
         onClick={() => setOpen((current) => !current)}
         aria-expanded={open}
         aria-haspopup="true"
-        aria-label={kind === "all" ? "فیلتر نوع معامله" : "فیلتر نوع مزایده"}
+        aria-label={label || (kind === "all" ? "فیلتر نوع معامله" : "فیلتر نوع مزایده")}
       >
         <ListFilter size={15} />
-        <span>{kind === "all" ? "نوع معامله" : "نوع مزایده"}</span>
+        <span>{label || (kind === "all" ? "نوع معامله" : "نوع مزایده")}</span>
         <strong>{summary}</strong>
         <ChevronDown size={15} />
       </button>
       {open && (
         <div className="listing-type-filter__menu" dir="rtl">
           <div className="listing-type-filter__menu-header">
-            <strong>{kind === "all" ? "نمایش انواع معامله" : "نمایش انواع مزایده"}</strong>
+            <strong>{label || (kind === "all" ? "نمایش انواع معامله" : "نمایش انواع مزایده")}</strong>
             <div>
               <button type="button" onClick={selectAll}>انتخاب همه</button>
               <button type="button" onClick={() => onChange([])}>پاک کردن</button>

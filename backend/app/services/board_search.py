@@ -1,5 +1,6 @@
 """Sequential public Central Board searches, independent of collection jobs."""
 import json
+from hashlib import sha256
 from email.utils import parsedate_to_datetime
 from time import sleep, time
 
@@ -70,6 +71,9 @@ def card_identity(card):
 
 def search_keywords(words, report, checkpoint, requests_sent):
     unique = checkpoint["unique"]
+    for key, item in unique.items():
+        if "id" not in item:
+            item["id"] = sha256(key.encode()).hexdigest()
     with requests.Session() as session:
         session.trust_env = False
         session.headers.update({"Accept": "application/json", "Origin": "https://fe.setadiran.ir"})
@@ -111,9 +115,10 @@ def search_keywords(words, report, checkpoint, requests_sent):
                             "title", "boardName", "boardCode", "categoryName", "tagCode",
                             "needType", "orgName", "provinceName", "cityName", "basePrice",
                             "jalaliDocumentDeadlineDate", "jalaliSendDeadlineDate",
+                            "jalaliFromProposalDate", "insertDate", "aucState", "partyNumber",
                         )}
                         display["number"] = str(card.get("number") or "")
-                        unique[key] = {"card": display, "keywords": []}
+                        unique[key] = {"card": display, "keywords": [], "id": sha256(key.encode()).hexdigest()}
                     matches = unique[key]["keywords"]
                     if word not in matches:
                         matches.append(word)

@@ -24,6 +24,8 @@ export default function FiltersPanel({
   prioritizeGolestan,
   onToggleGolestan,
   showCollection = false,
+  typeLabel = "نوع فراخوان",
+  scopeLabel = "فیلترها روی کل آرشیو اعمال می‌شوند.",
   filters,
   options,
   onChange,
@@ -137,7 +139,7 @@ export default function FiltersPanel({
               </FilterField>
 
               {showTenderFilters && (
-                <FilterField label="نوع فراخوان">
+                <FilterField label={typeLabel}>
                   <select value={filters.type_name} onChange={(event) => onChange("type_name", event.target.value)}>
                     <option value="">همه انواع</option>
                     {typeOptions.map((value) => <option key={value} value={value}>{value}</option>)}
@@ -245,7 +247,7 @@ export default function FiltersPanel({
           </div>
 
           <div className="filters-panel__footer">
-            <span>فیلترها روی کل آرشیو اعمال می‌شوند.</span>
+            <span>{scopeLabel}</span>
             <button type="button" className="button button--primary" onClick={onApply}>
               <Filter size={15} /> اعمال فیلترها
             </button>

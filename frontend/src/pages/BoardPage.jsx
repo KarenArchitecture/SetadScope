@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Clock, Check, RefreshCw, RotateCw, PauseCircle } from "lucide-react";
+import BoardResults from "./BoardResults";
 import { boardApi } from "../services/api";
 import "../components/CollectionWait.css";
 import "./BoardPage.css";
@@ -8,91 +9,6 @@ const number = new Intl.NumberFormat("fa-IR");
 const date = new Intl.DateTimeFormat("fa-IR", {
   dateStyle: "short", timeStyle: "short", timeZone: "Asia/Tehran",
 });
-const size = 20;
-
-function board(card) {
-  return card.boardName || ({ 1: "خرید", 2: "مناقصه", 3: "مزایده" })[card.boardCode] || "نامشخص";
-}
-
-function category(card) {
-  const code = card.tagCode ?? card.needType;
-  return [card.categoryName, code != null && "کد " + code].filter(Boolean).join(" · ");
-}
-
-function BoardResults({ items }) {
-  const [type, setType] = useState("");
-  const [group, setGroup] = useState("");
-  const [word, setWord] = useState("");
-  const [page, setPage] = useState(1);
-  const counts = new Map();
-  for (const { card } of items) {
-    const name = board(card);
-    counts.set(name, (counts.get(name) || 0) + 1);
-  }
-  const scope = items.filter(({ card }) => !type || board(card) === type);
-  const groups = [...new Set(scope.map(({ card }) => category(card)).filter(Boolean))];
-  const words = [...new Set(items.flatMap((item) => item.keywords))];
-  const rows = scope.filter(({ card, keywords }) =>
-    (!group || group === category(card)) && (!word || keywords.includes(word))
-  );
-  const pages = Math.max(1, Math.ceil(rows.length / size));
-
-  return (
-    <>
-      <div className="global-search-tabs">
-        {[["", items.length], ...counts].map(([name, count]) => (
-          <button key={name} aria-pressed={name === type} className={type === name ? "is-active" : ""}
-            onClick={() => { setType(name); setGroup(""); setPage(1); }}>
-            {name || "همه نتایج"} <span>{number.format(count)}</span>
-          </button>
-        ))}
-      </div>
-      <section className="data-panel">
-        <div className="board-tools">
-          <strong>{number.format(rows.length)} آگهی</strong>
-          <select aria-label="دسته برد" value={group} onChange={(e) => { setGroup(e.target.value); setPage(1); }}>
-            <option value="">همه دسته‌ها</option>
-            {groups.map((value) => <option key={value}>{value}</option>)}
-          </select>
-          <select aria-label="کلیدواژه" value={word} onChange={(e) => { setWord(e.target.value); setPage(1); }}>
-            <option value="">همه کلیدواژه‌ها</option>
-            {words.map((value) => <option key={value}>{value}</option>)}
-          </select>
-        </div>
-        <div className="board-scroll">
-          <table>
-            <thead><tr>
-              <th>عنوان و شماره معامله</th><th>نوع و دسته</th><th>کلیدواژه‌ها</th>
-              <th>دستگاه اجرایی</th><th>استان و شهر</th><th>مبلغ پایه (ریال)</th>
-              <th>مهلت اسناد</th><th>مهلت پیشنهاد</th>
-            </tr></thead>
-            <tbody>
-              {rows.slice((page - 1) * size, page * size).map(({ card, keywords }, i) => (
-                <tr key={i}>
-                  <td><strong>{card.title || "—"}</strong><small dir="ltr">{card.number || "—"}</small></td>
-                  <td>{board(card)}<small>{category(card)}</small></td>
-                  <td>{keywords.join("، ")}</td>
-                  <td>{card.orgName || "—"}</td>
-                  <td>{[card.provinceName, card.cityName].filter(Boolean).join("، ") || "—"}</td>
-                  <td>{card.basePrice == null ? "—" : number.format(card.basePrice)}</td>
-                  <td dir="ltr">{card.jalaliDocumentDeadlineDate || "—"}</td>
-                  <td dir="ltr">{card.jalaliSendDeadlineDate || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {!rows.length && <p className="board-info">آگهی‌ای با این انتخاب پیدا نشد.</p>}
-        {pages > 1 && <div className="board-tools">
-          <button className="button button--secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>قبلی</button>
-          {number.format(page)} از {number.format(pages)}
-          <button className="button button--secondary" disabled={page === pages} onClick={() => setPage(page + 1)}>بعدی</button>
-        </div>}
-      </section>
-    </>
-  );
-}
-
 function duration(seconds) {
   const value = Math.max(0, Math.floor(seconds));
   return [Math.floor(value / 60), value % 60]
@@ -114,6 +30,19 @@ function Meter({ title, count, value }) {
 function BoardProgress({ job, data, starting, onResume }) {
   const words = job.words || data?.configured || [];
   const paused = Boolean(job.token);
+  const [opened, setOpened] = useState(null);
+  const [blocked, setBlocked] = useState(null);
+  function openBoard() {
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      setBlocked(job.token);
+      return;
+    }
+    tab.opener = null;
+    tab.location.replace("https://fe.setadiran.ir/centralboard/#/central-board-0");
+    setOpened(job.token);
+    setBlocked(null);
+  }
   const finished = job.started && !job.running && !job.error;
   const current = job.index || job.completed + 1;
   const done = job.page_done ?? Math.max(0, (job.page || 1) - 1);
@@ -166,13 +95,21 @@ function BoardProgress({ job, data, starting, onResume }) {
           <strong role="alert">{job.error}</strong>
           {paused ? <>
             <p>صفحات دریافت‌شده ذخیره شده‌اند. ادامه از «{job.word || words[job.completed]}» · صفحه {number.format(job.page || 1)}</p>
+            {(job.retry_at || /کد امنیتی|دسترسی محدود/.test(job.error)) && <>
+              <p>برای بررسی دسترسی، برد ستاد را باز کنید. اگر کد امنیتی خواست، آن را وارد و تأیید کنید. اگر تصویر خالی بود، فلش کنار تصویر را بزنید. پس از نمایش نتایج به این صفحه برگردید.</p>
+              <button className="button button--secondary board-captcha" onClick={openBoard}>
+                {opened === job.token ? "باز کردن دوبارهٔ برد ستاد" : "حل کد امنیتی در ستاد ↗"}
+              </button>
+              {blocked === job.token && <p role="alert">مرورگر تب جدید را مسدود کرد. <a href="https://fe.setadiran.ir/centralboard/#/central-board-0" target="_blank" rel="noopener noreferrer">باز کردن برد ستاد</a></p>}
+              {locked && <p>پس از پایان زمان انتظار تعیین‌شده توسط ستاد، ادامه فعال می‌شود.</p>}
+            </>}
             <div className="collection-wait__controls">
               {waiting && <span className="collection-wait__countdown">
                 <Clock size={16} /> {job.automatic ? "تلاش خودکار تا" : "امکان ادامه تا"}
                 <strong dir="ltr" role="timer">{duration(remaining)}</strong>
               </span>}
               <button type="button" className="button button--primary" disabled={starting || locked} onClick={onResume}>
-                <RotateCw size={16} />{starting ? "در حال اتصال…" : "ادامه از همین صفحه"}
+                <RotateCw size={16} />{starting ? "در حال اتصال…" : opened === job.token ? "بررسی دسترسی و ادامه" : "ادامه از همین صفحه"}
               </button>
             </div>
           </> : <p>برای این اجرا صفحه‌ای ذخیره نشده است. به‌روزرسانی برد را دوباره شروع کنید.</p>}
@@ -186,7 +123,7 @@ function BoardProgress({ job, data, starting, onResume }) {
           </span>
         ))}
       </div>
-      {data?.updated && JSON.stringify(data.words) !== JSON.stringify(data.configured) &&
+      {data?.batch && JSON.stringify(data.words) !== JSON.stringify(data.configured) &&
         <p>نتایج جدول مربوط به کلیدواژه‌های قبلی است.</p>}
     </section>
   );
@@ -197,20 +134,29 @@ export default function BoardPage() {
   const [job, setJob] = useState({});
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
+  const [previous, setPrevious] = useState(false);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
     let timer;
+    let lastRead = 0;
+    let lastToken;
+    let lastRequest;
     async function poll(first) {
       try {
         const status = await boardApi.status();
         if (!active) return;
         setJob({ ...status, checkedAt: Date.now() });
-        if (first || (!status.running && !status.token)) {
-          const result = await boardApi.results();
+        if (first || (!status.running && !status.token) || (status.running && !previous && status.requests !== lastRequest && Date.now() - lastRead >= 5000)
+            || (status.token && status.token !== lastToken)) {
+          const result = await boardApi.results(previous);
+          lastRead = Date.now();
+          lastToken = status.token;
+          lastRequest = status.requests;
           if (!active) return;
           setData(result);
+          if (!result.pending) setPrevious(false);
         }
         setError("");
         if (status.running) {
@@ -227,13 +173,14 @@ export default function BoardPage() {
     }
     poll(true);
     return () => { active = false; clearTimeout(timer); };
-  }, [version]);
+  }, [version, previous]);
 
   async function refresh(resume = false) {
     if (!resume && job.token && !window.confirm("جست‌وجوی نیمه‌تمام کنار گذاشته شود و جست‌وجوی جدید از ابتدا شروع شود؟")) return;
     setStarting(true);
     try {
       setJob(await (resume ? boardApi.resume(job.token) : boardApi.refresh()));
+      if (!resume) setPrevious(false);
       setVersion((value) => value + 1);
     } catch (err) {
       if (err.response?.status === 409) setVersion((value) => value + 1);
@@ -244,7 +191,7 @@ export default function BoardPage() {
   }
 
   return (
-    <div className="dashboard-content board-page">
+    <div className="dashboard-content global-search-content board-page">
       <section className="page-heading">
         <div>
           <h1>برد متمرکز</h1>
@@ -257,7 +204,7 @@ export default function BoardPage() {
       </section>
       {error && <p role="alert" className="board-info">{error}</p>}
       <BoardProgress job={job} data={data} starting={starting} onResume={() => refresh(true)} />
-      {data?.updated && <BoardResults key={data.updated} items={data.items} />}
+      <BoardResults data={data} previous={previous} onPrevious={setPrevious} />
     </div>
   );
 }

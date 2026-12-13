@@ -1,13 +1,21 @@
 """Standalone board results and manual refresh."""
 import logging
+from hashlib import sha256
 from datetime import datetime, timedelta, timezone
 from threading import Timer
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from pydantic import BaseModel
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
+from app.excel_api import ExportProgress, ProgressSnapshot, track_excel_export, NO_CACHE
+from app.services.excel_export import build_excel
+from app.services.date_normalization import parse_setad_datetime, persian_timestamp, TEHRAN
+from app.services.keyword_matching import matched_keywords
+from app.services.listing_filters import normalize_state
+from app.services.setad_source_view import build_centralboard_detail_url
 from app.db.models import BoardSearch
 from app.db.session import SessionLocal, get_db
 from app.db.upsert import insert_for_session
@@ -74,7 +82,7 @@ def run_search(run_id, progress):
         else:
             finished = now().isoformat()
             progress.pop("checkpoint")
-            publish(snapshot={"items": rows, "updated": finished, "words": words},
+            publish(snapshot={"items": rows, "updated": finished, "words": words, "batch": progress["started"]},
                     running=False, finished=finished)
     except Superseded:
         return
@@ -162,7 +170,104 @@ def status(db: Session = Depends(get_db)):
     return state
 
 
+def board_date(value):
+    parsed = parse_setad_datetime(value.replace(" - ", " ") if isinstance(value, str) else value)
+    return parsed.astimezone(TEHRAN).isoformat() if parsed else None
+
+
+def listing(item, index, words):
+    card = item["card"]
+    code = str(card.get("tagCode") or card.get("needType") or "")
+    category = card.get("categoryName") or ""
+    board = card.get("boardName") or {"1": "خرید", "2": "مناقصه", "3": "مزایده"}.get(
+        str(card.get("boardCode")), "نامشخص"
+    )
+    party = str(card.get("partyNumber") or "")
+    link = None
+    if code in ("342", "343") and party.isascii() and party.isdigit() and len(party) <= 40:
+        link = build_centralboard_detail_url(party)
+    return {
+        "record_type": "board", "id": item.get("id", str(index)), "keywords": item["keywords"],
+        "title": card.get("title"), "number": card.get("number"), "board": board,
+        "category": " · ".join(filter(None, [category, f"کد {code}" if code else ""])) or "نامشخص",
+        "organization": card.get("orgName"), "province": card.get("provinceName"),
+        "city": card.get("cityName"), "price": card.get("basePrice"),
+        "announcement": board_date(card.get("jalaliFromProposalDate")) or board_date(card.get("insertDate")),
+        "deadline": board_date(card.get("jalaliSendDeadlineDate")),
+        "documents_deadline": board_date(card.get("jalaliDocumentDeadlineDate")),
+        "state": normalize_state(card.get("aucState")), "source_url": link,
+        "matched": bool(matched_keywords(card.get("title"), category, keywords=words)),
+    }
+
+
+def board_rows(db, previous=False, batch=None):
+    row = db.get(BoardSearch, 1)
+    snapshot = row.snapshot if row else {}
+    progress = row.progress if row else {}
+    checkpoint = progress.get("checkpoint")
+    configured = configured_keywords(db)
+    pending = checkpoint is not None
+    partial = pending and not previous and (batch is None or batch == progress.get("started"))
+    if partial:
+        items = (item if "id" in item else {**item, "id": sha256(key.encode()).hexdigest()}
+                 for key, item in checkpoint["unique"].items())
+        version = progress["started"]
+        words = progress["words"]
+    else:
+        items = snapshot.get("items", [])
+        version = snapshot.get("batch") or snapshot.get("updated")
+        words = snapshot.get("words", [])
+    if batch is not None and version != batch:
+        raise HTTPException(409, "نتایج برد تغییر کرد. جدول را به‌روز کنید.")
+    return {
+        "items": [listing(item, index, configured) for index, item in enumerate(items)],
+        "configured": configured, "words": words or configured, "updated": snapshot.get("updated"),
+        "batch": version, "pending": pending, "partial": partial,
+    }
+
+
 @router.get("/results")
-def results(db: Session = Depends(get_db)):
-    snapshot = db.scalar(select(BoardSearch.snapshot)) or {}
-    return {"items": [], **snapshot, "configured": list(configured_keywords(db))}
+def results(previous: bool = False, db: Session = Depends(get_db)):
+    return board_rows(db, previous)
+
+
+class BoardExport(BaseModel):
+    ids: list[str]
+    batch: str
+
+
+@router.post("/export.xlsx")
+def export_board(payload: BoardExport, db: Session = Depends(get_db),
+                 progress: ExportProgress | None = Depends(track_excel_export)):
+    data = board_rows(db, batch=payload.batch)
+    by_id = {row["id"]: row for row in data["items"]}
+    ids = list(dict.fromkeys(payload.ids))
+    if not ids or any(key not in by_id for key in ids):
+        raise HTTPException(409, "ردیف‌های انتخابی در دسترس نیستند.")
+    headers = ["نوع معامله", "دسته", "شماره معامله", "عنوان", "کلیدواژه‌ها", "سازمان",
+               "استان", "شهر", "مبلغ پایه (ریال)", "تاریخ اعلام", "مهلت اسناد", "مهلت پیشنهاد", "وضعیت"]
+
+    def rows():
+        for index, key in enumerate(ids):
+            if progress:
+                if progress.cancelled:
+                    raise HTTPException(409, "خروجی لغو شد.")
+                progress.snapshot = ProgressSnapshot("writing", index, len(ids))
+            row = by_id[key]
+            values = [
+                row["board"], row["category"], row["number"], row["title"],
+                "، ".join(row["keywords"]), row["organization"], row["province"], row["city"],
+                row["price"], persian_timestamp(row["announcement"]),
+                persian_timestamp(row["documents_deadline"]), persian_timestamp(row["deadline"]),
+                "منتشر شده" if row["state"] == "PUBLISHED" else "نامعلوم",
+            ]
+            yield ["'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")) else v
+                   for v in values]
+        if progress:
+            progress.snapshot = ProgressSnapshot("finalizing", len(ids), len(ids))
+
+    stream = build_excel("برد متمرکز", "SetadScopeBoard", headers, rows(),
+                         [16, 30, 26, 60, 35, 42, 22, 22, 28, 26, 26, 26, 18], numeric_columns=(9,))
+    return Response(stream.getvalue(),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={**NO_CACHE, "Content-Disposition": "attachment; filename=setadscope_board.xlsx"})

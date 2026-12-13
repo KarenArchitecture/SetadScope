@@ -162,5 +162,5 @@ export const boardApi = {
   resume: (token) => api.post("/api/board/resume", null, { params: { token } }).then(({ data }) => data),
   refresh: () => api.post("/api/board/refresh").then(({ data }) => data),
   status: () => api.get("/api/board/status").then(({ data }) => data),
-  results: () => api.get("/api/board/results").then(({ data }) => data),
+  results: (previous = false) => api.get("/api/board/results", { params: { previous } }).then(({ data }) => data),
 };

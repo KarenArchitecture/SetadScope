@@ -7,11 +7,16 @@ function formatNumber(value) {
 }
 
 function openSetadAuction(item) {
+  if (item.record_type === "board" && item.source_url) {
+    window.open(item.source_url, "_blank", "noopener,noreferrer");
+    return;
+  }
   if (!supportsSetadAuctionDetails(item)) return;
   window.open(`/api/auctions/${encodeURIComponent(item.id)}/source-view`, "_blank", "noopener,noreferrer");
 }
 
 function supportsSetadAuctionDetails(item) {
+  if (item.record_type === "board") return Boolean(item.source_url);
   if (item.record_type === "tender") return false;
 
   if (item.category === "clearance") {

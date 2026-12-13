@@ -185,7 +185,7 @@ export default function ExcelExportButton({
         type="button"
         className="button button--secondary excel-export__button"
         onClick={handleExport}
-        disabled={isBusy}
+        disabled={isBusy || !href}
         aria-label={
           progress.status === "preparing"
             ? "در حال آماده‌سازی خروجی Excel"
