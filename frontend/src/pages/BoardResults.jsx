@@ -73,7 +73,7 @@ function BoardDetails({ row, close }) {
     return () => dialog.close();
   }, []);
   return (
-    <dialog ref={ref} className="detail-modal" aria-labelledby="board-title" onCancel={close}>
+    <dialog ref={ref} className="detail-modal board-detail-modal" aria-labelledby="board-title" onCancel={close}>
       <header className="detail-modal__header">
         <h2 id="board-title">جزئیات {row.board}</h2>
         <button className="icon-button" onClick={close} aria-label="بستن"><X size={19} /></button>

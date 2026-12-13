@@ -120,3 +120,11 @@
   .board-summary dd { font-size: 16px; }
   .board-paused button { width: 100%; }
 }
+.detail-modal.board-detail-modal {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  max-width: calc(100vw - 32px);
+  transform: translate(-50%, -50%);
+}
