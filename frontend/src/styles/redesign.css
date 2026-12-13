@@ -957,3 +957,12 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
   gap: 3px;
 }
 .auction-table .table-actions-cell { text-align: center; white-space: nowrap; }
+
+/* Group the navigation while keeping its compact and mobile layouts intact. */
+.sidebar-nav__group { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.sidebar-nav__group .sidebar__section-label { margin-top: 12px; padding-bottom: 8px; }
+.app-shell--collapsed .sidebar-nav__group { justify-items: center; width: 100%; }
+@media (max-width: 720px) {
+  .sidebar-nav__group { display: contents; }
+  .sidebar-nav__group .sidebar__section-label { display: none; }
+}

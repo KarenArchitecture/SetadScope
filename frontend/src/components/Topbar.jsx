@@ -10,6 +10,7 @@ const PAGE_TITLES = {
   board: "خرید",
   quick: "خانه",
   settings: "تنظیمات",
+  keywords: "کلیدواژه‌ها",
 };
 
 export default function Topbar({

@@ -3,6 +3,7 @@ import { dashboardListings, defaultListing } from "./listingTypes";
 import QuickActions from "./pages/QuickActions";
 import BoardPage from "./pages/BoardPage";
 import Settings from "./pages/Settings";
+import Keywords from "./pages/Keywords";
 import ThemeTransition from "./components/ThemeTransition";
 import GlobalSearchPage from "./pages/GlobalSearchPage";
 import ToastViewport from "./components/ToastViewport";
@@ -14,6 +15,7 @@ function resolvePage() {
   if (window.location.pathname.startsWith("/board")) return "board";
   if (window.location.pathname.startsWith("/search")) return "search";
   if (["/", "/quick"].includes(window.location.pathname)) return "quick";
+  if (window.location.pathname.startsWith("/keywords")) return "keywords";
   if (window.location.pathname.startsWith("/settings")) return "settings";
   return dashboardListings.find(({ path }) => window.location.pathname.startsWith(path))?.page ?? defaultListing.page;
 }
@@ -159,7 +161,9 @@ export default function App() {
           />
           <QuickActions onNavigate={navigate} visible={page === "quick"} />
           {page === "board" && <BoardPage />}
-          {page === "quick" || page === "board" ? null : page === "settings"
+          {page === "quick" || page === "board" ? null : page === "keywords"
+            ? <Keywords key={routeVersion} />
+            : page === "settings"
             ? <Settings key={routeVersion} theme={theme} onThemeToggle={onThemeToggle} />
             : page === "search"
               ? <GlobalSearchPage key={routeVersion} query={initialQuery} onQueryChange={updateTableQuery} />
