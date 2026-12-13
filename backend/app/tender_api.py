@@ -169,12 +169,6 @@ def tender_filter_options(db: Session) -> dict[str, list]:
         "types": list(types),
     }
 
-def excel_safe(value):
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
-    return value
-
-
 @router.get("/api/tenders")
 def get_tenders(
     search: str | None = None,
@@ -293,18 +287,18 @@ def export_tenders(
     def export_rows():
         for row in db.scalars(query).yield_per(500):
             yield [
-                excel_safe(row.tender_number),
-                excel_safe(row.title),
-                excel_safe(row.type_name),
-                excel_safe(row.organization),
-                excel_safe(row.province),
-                excel_safe(row.city),
-                excel_safe(row.description),
+                row.tender_number,
+                row.title,
+                row.type_name,
+                row.organization,
+                row.province,
+                row.city,
+                row.description,
                 persian_timestamp(row.public_notification_at or row.public_notification_date),
                 persian_timestamp(row.documents_deadline_at or row.documents_deadline_date),
                 persian_timestamp(row.proposal_deadline_at or row.proposal_deadline_date),
                 persian_timestamp(row.opening_at or row.opening_date),
-                excel_safe("منتشر شده" if normalize_state(row.state) == "PUBLISHED" else "نامعلوم"),
+                "منتشر شده" if normalize_state(row.state) == "PUBLISHED" else "نامعلوم",
                 None,  # Tender listings have no public detail link yet.
             ]
 

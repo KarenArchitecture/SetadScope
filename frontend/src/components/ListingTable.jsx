@@ -81,7 +81,7 @@ export default function ListingTable({
     <section className="data-panel">
       <div className="data-panel__header">
         <div>
-          <span className="eyebrow">{eyebrow}</span>
+          {eyebrow && <span className="eyebrow">{eyebrow}</span>}
           <h2>{title}</h2>
         </div>
         <div className="data-panel__header-actions">

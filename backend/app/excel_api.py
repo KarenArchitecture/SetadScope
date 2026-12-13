@@ -1,4 +1,4 @@
-"""Progress and download responses for the three Excel endpoints."""
+"""Shared progress, cancellation and download responses for all Excel exports."""
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -59,9 +59,9 @@ async def cancel_excel(export_id: UUID):
 
 def excel_download(
     db, query, progress: ExportProgress | None, filename: str,
-    sheet_name, table_name, headers, rows, *, widths, numeric_columns=(),
+    sheet_name, table_name, headers, rows, *, widths, numeric_columns=(), row_count=None,
 ):
-    def tracked_rows():
+    def count_snapshot():
         # Count and export the same rows even if a collection updates the archive.
         if db.get_bind().dialect.name == "sqlite":
             # sqlite3's legacy transaction mode does not BEGIN on SELECT.
@@ -72,7 +72,11 @@ def excel_download(
                 connection.exec_driver_sql("BEGIN")
         else:
             db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
+        return db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
+
+    def tracked_rows():
+        # Board results are already materialized and scoped to the requested batch.
+        total = count_snapshot() if row_count is None else row_count
         progress.snapshot = ProgressSnapshot("writing", total=total)
         processed = 0
         for row in rows():

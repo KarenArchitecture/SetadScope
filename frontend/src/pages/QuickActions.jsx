@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, ChevronLeft, Files, Gavel, MapPin, Minus, RefreshCw, Settings, Tags, X } from "lucide-react";
+import { CalendarDays, ClipboardList, ChevronLeft, Files, Gavel, MapPin, Minus, RefreshCw, Settings, Tags, X } from "lucide-react";
 import { listingQueryParams, quickRequest } from "../services/api";
 import ExcelExportButton from "../components/ExcelExportButton";
 import "./QuickActions.css";
@@ -245,6 +245,7 @@ export default function QuickActions({ visible, onNavigate }) {
           ["/search", "همه آگهی‌ها", Files, "جست‌وجو و مرور همه منابع"],
           ["/auctions", "مزایده‌ها", Gavel, "آگهی‌های مزایده و حراج"],
           ["/tenders", "مناقصه‌ها", Files, "فراخوان‌های مناقصه"],
+          ["/board", "خرید", ClipboardList, "جست‌وجو با کلیدواژه‌های تنظیمات"],
         ].map(([path, label, Icon, description]) =>
           <a className="home-link-card" key={path} href={path} onClick={event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

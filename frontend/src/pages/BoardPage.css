@@ -12,7 +12,28 @@
   color: var(--text-secondary);
 }
 .board-switch { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.board-update { display: grid; justify-items: center; gap: 4px; max-width: 100%; }
+.board-update .collection-action-card__last-updated { display: block; }
 .board-paused .board-captcha { justify-self: start; }
+.board-paused .board-captcha.button--primary {
+  min-height: 48px;
+  padding-inline: 24px;
+  font-size: 15px;
+  font-weight: 800;
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.board-summary .board-dismiss {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.board-dismiss:hover { color: var(--accent); border-color: var(--accent); }
+.board-summary--finished { position: relative; padding-inline-end: 48px; }
+.board-summary .board-dismiss { position: absolute; inset-inline-end: 0; top: 0; }
 .board-paused a { color: var(--accent); }
 .board-page .listing-type-filter__options { max-height: 260px; overflow-y: auto; }
 .board-page .table-export-actions { flex-wrap: wrap; }

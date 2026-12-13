@@ -1,4 +1,4 @@
-"""Readable, filterable Excel exports shared by auctions and tenders."""
+"""Readable, filterable Excel exports shared by all listing types."""
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -10,6 +10,13 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.table import Table, TableStyleInfo
 from openpyxl.utils import get_column_letter
+
+
+def excel_safe(value):
+    """Treat untrusted listing text as data in every export."""
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
 
 
 def _display_length(value: object) -> int:
@@ -61,7 +68,7 @@ def build_excel(
     count = 0
     numeric = set(numeric_columns)
     for values in rows:
-        sheet.append(list(values))
+        sheet.append([excel_safe(value) for value in values])
         count += 1
         row_index = count + 1
         visible_lines = 1

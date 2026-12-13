@@ -144,12 +144,6 @@ def _searchable_rows(
     return query.subquery("global_listings")
 
 
-def excel_safe(value):
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
-    return value
-
-
 @router.get("/api/search")
 def global_search(
     search: str | None = None,
@@ -415,19 +409,19 @@ def export_global_search(
             yield [
                 LISTING_TYPES[record_type].label,
                 AUCTION_CATEGORIES.get(row.get("category"), "—"),
-                excel_safe(source_label),
-                excel_safe(row["record_number"]),
-                excel_safe(row["title"]),
-                excel_safe(row["organization"]),
-                excel_safe(row["province"]),
-                excel_safe(row["city"]),
+                source_label,
+                row["record_number"],
+                row["title"],
+                row["organization"],
+                row["province"],
+                row["city"],
                 persian_timestamp(row["announcement_at"]),
                 persian_timestamp(row["deadline_at"]),
                 row["base_total_price"],
                 row["trust_amount"],
                 "ریال" if row["money_unit"] == "IRR" else row["money_unit"] or "",
-                excel_safe("منتشر شده" if normalize_state(row["state"]) == "PUBLISHED" else "نامعلوم"),
-                excel_safe(row["type_name"]),
+                "منتشر شده" if normalize_state(row["state"]) == "PUBLISHED" else "نامعلوم",
+                row["type_name"],
                 persian_timestamp(row["documents_deadline_at"]),
                 auction_detail_link(
                     request, row["record_id"], row["collection_group"], row["source"],

@@ -886,13 +886,6 @@ def run_batch_sources(batch_key: str, sources: tuple[dict, ...]) -> None:
         })
 
 
-def excel_safe(value):
-    """Prevent untrusted Setad strings being interpreted as spreadsheet formulas."""
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
-    return value
-
-
 def auction_to_dict(a: Auction) -> dict:
     return {
         "id": a.id,
@@ -1744,21 +1737,20 @@ def export_auctions(
     headers = [
         "شماره مزایده / حراج", "دسته", "عنوان", "عنوان مورد", "سازمان", "استان", "شهر",
         "تاریخ اعلام در سایت", "مهلت پیشنهاد", "مهلت دریافت اسناد",
-        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع", "لینک آگهی",
+        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک آگهی",
     ]
 
     def export_rows():
         for a in db.scalars(query).yield_per(500):
             yield [
-                excel_safe(a.auction_no), AUCTION_CATEGORY_LABELS.get(a.category, a.category),
-                excel_safe(a.title), excel_safe(a.item_title),
-                excel_safe(a.organization), excel_safe(a.province), excel_safe(a.city),
+                a.auction_no, AUCTION_CATEGORY_LABELS.get(a.category, a.category),
+                a.title, a.item_title,
+                a.organization, a.province, a.city,
                 persian_timestamp(a.site_show_start_at or a.publish_start_at),
                 persian_timestamp(a.proposal_deadline),
                 persian_timestamp(a.document_deadline),
                 a.base_total_price, a.trust_amount,
                 persian_timestamp(a.winner_announce_at), persian_timestamp(a.opening_at),
-                excel_safe(a.source_url),
                 auction_detail_link(request, a.id, a.collection_group, a.source, a.category,
                                     a.auction_id, a.item_reference_no),
             ]
@@ -1766,7 +1758,7 @@ def export_auctions(
     return excel_download(
         db, query, progress, "setadscope_auctions.xlsx",
         "مزایده‌ها", "SetadScopeAuctions", headers, export_rows,
-        widths=[26, 17, 52, 44, 38, 20, 20, 25, 25, 25, 27, 27, 25, 25, 52, 22],
+        widths=[26, 17, 52, 44, 38, 20, 20, 25, 25, 25, 27, 27, 25, 25, 22],
         numeric_columns=(11, 12),
     )
 

@@ -5,13 +5,12 @@ from datetime import datetime, timedelta, timezone
 from threading import Timer
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from app.excel_api import ExportProgress, ProgressSnapshot, track_excel_export, NO_CACHE
-from app.services.excel_export import build_excel
+from app.excel_api import ExportProgress, excel_download, track_excel_export
 from app.services.date_normalization import parse_setad_datetime, persian_timestamp, TEHRAN
 from app.services.keyword_matching import matched_keywords
 from app.services.listing_filters import normalize_state
@@ -248,26 +247,18 @@ def export_board(payload: BoardExport, db: Session = Depends(get_db),
                "استان", "شهر", "مبلغ پایه (ریال)", "تاریخ اعلام", "مهلت اسناد", "مهلت پیشنهاد", "وضعیت", "لینک آگهی"]
 
     def rows():
-        for index, key in enumerate(ids):
-            if progress:
-                if progress.cancelled:
-                    raise HTTPException(409, "خروجی لغو شد.")
-                progress.snapshot = ProgressSnapshot("writing", index, len(ids))
+        for key in ids:
             row = by_id[key]
-            values = [
+            yield [
                 row["board"], row["category"], row["number"], row["title"],
                 "، ".join(row["keywords"]), row["organization"], row["province"], row["city"],
                 row["price"], persian_timestamp(row["announcement"]),
                 persian_timestamp(row["documents_deadline"]), persian_timestamp(row["deadline"]),
                 "منتشر شده" if row["state"] == "PUBLISHED" else "نامعلوم", row["source_url"],
             ]
-            yield ["'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")) else v
-                   for v in values]
-        if progress:
-            progress.snapshot = ProgressSnapshot("finalizing", len(ids), len(ids))
 
-    stream = build_excel("خرید", "SetadScopeBoard", headers, rows(),
-                         [16, 30, 26, 60, 35, 42, 22, 22, 28, 26, 26, 26, 18, 22], numeric_columns=(9,))
-    return Response(stream.getvalue(),
-                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={**NO_CACHE, "Content-Disposition": "attachment; filename=setadscope_board.xlsx"})
+    return excel_download(
+        db, None, progress, "setadscope_board.xlsx", "خرید", "SetadScopeBoard", headers, rows,
+        widths=[16, 30, 26, 60, 35, 42, 22, 22, 28, 26, 26, 26, 18, 22],
+        numeric_columns=(9,), row_count=len(ids),
+    )

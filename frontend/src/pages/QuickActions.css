@@ -80,7 +80,7 @@
 .home-heading { margin-block: 24px 14px; color: var(--text-primary); font-size: 1rem; font-weight: 750; text-align: center; }
 .home-links {
   display: grid;
-  width: min(100%, 860px);
+  width: min(100%, 1100px);
   margin: 34px auto 0;
   grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
   justify-content: center;

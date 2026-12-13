@@ -183,7 +183,7 @@ export default function BoardResults({ data, previous, onPrevious }) {
       </section>
       {data?.items.length > 0 && !items.some((row) => row.announcement) && (params.today_only || params.announcement_from || params.announcement_to) && <p className="board-info">برای این دریافت تاریخ اعلام موجود نیست. برای دیدن آگهی‌ها فیلتر تاریخ اعلام را بردارید.</p>}
       <ListingTable
-        eyebrow={data?.partial ? "دریافت جاری · نتایج تا این لحظه" : data?.updated ? "آخرین دریافت کامل" : "خرید"}
+        eyebrow={data?.partial ? "دریافت جاری · نتایج تا این لحظه" : null}
         title="فهرست آگهی‌های خرید" columns={columns} items={visible} loading={false}
         page={current} pages={pages} total={rows.length} pageSize={size} onPageChange={setPage}
         onPageSizeChange={(value) => { setSize(value); setPage(1); }}

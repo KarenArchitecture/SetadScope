@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Clock, Check, RefreshCw, RotateCw, PauseCircle } from "lucide-react";
+import { Clock, Check, RefreshCw, RotateCw, PauseCircle, ExternalLink, X } from "lucide-react";
 import { notifyToast } from "../utils/toast";
 import BoardResults from "./BoardResults";
 import { boardApi } from "../services/api";
@@ -7,9 +7,6 @@ import "../components/CollectionWait.css";
 import "./BoardPage.css";
 
 const number = new Intl.NumberFormat("fa-IR");
-const date = new Intl.DateTimeFormat("fa-IR", {
-  dateStyle: "short", timeStyle: "short", timeZone: "Asia/Tehran",
-});
 function duration(seconds) {
   const value = Math.max(0, Math.floor(seconds));
   return [Math.floor(value / 60), value % 60]
@@ -28,11 +25,13 @@ function Meter({ title, count, value }) {
   );
 }
 
-function BoardProgress({ job, data, starting, onResume }) {
+function BoardProgress({ job, data, starting, onResume, onDismiss }) {
   const words = job.words || data?.configured || [];
   const paused = Boolean(job.token);
   const [opened, setOpened] = useState(null);
   const [blocked, setBlocked] = useState(null);
+  const needsCaptcha = paused && Boolean(job.retry_at || /کد امنیتی|دسترسی محدود/.test(job.error));
+  const highlightCaptcha = needsCaptcha && opened !== job.token;
   function openBoard() {
     const tab = window.open("about:blank", "_blank");
     if (!tab) {
@@ -67,7 +66,7 @@ function BoardProgress({ job, data, starting, onResume }) {
   return (
     <section className="data-panel board-report">
       {job.started && <>
-        <div className="board-summary">
+        <div className={finished ? "board-summary board-summary--finished" : "board-summary"}>
           <div>
             <span className="board-phase" role="status">
               {job.error ? <PauseCircle size={16} /> : finished ? <Check size={16} /> : <RefreshCw className="spin" size={15} />}
@@ -85,6 +84,10 @@ function BoardProgress({ job, data, starting, onResume }) {
             <div><dt>درخواست‌ها</dt><dd>{number.format(job.requests)}</dd></div>
             <div><dt>زمان سپری‌شده</dt><dd dir="ltr">{duration(elapsed)}</dd></div>
           </dl>
+          {finished && <button type="button" className="icon-button board-dismiss"
+            aria-label="بستن گزارش جست‌وجو" title="بستن گزارش" onClick={onDismiss}>
+            <X size={18} aria-hidden="true" />
+          </button>}
         </div>
         <div className="board-meters">
           <Meter title="کلیدواژه‌های تکمیل‌شده" count={number.format(job.completed) + " از " + number.format(job.total)}
@@ -96,12 +99,13 @@ function BoardProgress({ job, data, starting, onResume }) {
           <strong role="alert">{job.error}</strong>
           {paused ? <>
             <p>صفحات دریافت‌شده ذخیره شده‌اند. ادامه از «{job.word || words[job.completed]}» · صفحه {number.format(job.page || 1)}</p>
-            {(job.retry_at || /کد امنیتی|دسترسی محدود/.test(job.error)) && <>
+            {needsCaptcha && <>
               <p>برای بررسی دسترسی، برد ستاد را باز کنید. اگر کد امنیتی خواست، آن را وارد و تأیید کنید. اگر تصویر خالی بود، فلش کنار تصویر را بزنید. پس از نمایش نتایج به این صفحه برگردید.</p>
-              <button className="button button--secondary board-captcha" onClick={openBoard}>
-                {opened === job.token ? "باز کردن دوبارهٔ برد ستاد" : "حل کد امنیتی در ستاد ↗"}
+              <button type="button" className={"button board-captcha " + (highlightCaptcha ? "button--primary" : "button--secondary")} onClick={openBoard}>
+                <ExternalLink size={18} aria-hidden="true" />
+                {opened === job.token ? "باز کردن دوبارهٔ برد ستاد" : "حل کد امنیتی در ستاد"}
               </button>
-              {blocked === job.token && <p role="alert">مرورگر تب جدید را مسدود کرد. <a href="https://fe.setadiran.ir/centralboard/#/central-board-0" target="_blank" rel="noopener noreferrer">باز کردن برد ستاد</a></p>}
+              {blocked === job.token && <p role="alert">مرورگر تب جدید را مسدود کرد. <a onClick={() => setOpened(job.token)} href="https://fe.setadiran.ir/centralboard/#/central-board-0" target="_blank" rel="noopener noreferrer">باز کردن برد ستاد</a></p>}
               {locked && <p>پس از پایان زمان انتظار تعیین‌شده توسط ستاد، ادامه فعال می‌شود.</p>}
             </>}
             <div className="collection-wait__controls">
@@ -109,7 +113,7 @@ function BoardProgress({ job, data, starting, onResume }) {
                 <Clock size={16} /> {job.automatic ? "تلاش خودکار تا" : "امکان ادامه تا"}
                 <strong dir="ltr" role="timer">{duration(remaining)}</strong>
               </span>}
-              <button type="button" className="button button--primary" disabled={starting || locked} onClick={onResume}>
+              <button type="button" className={"button " + (highlightCaptcha ? "button--secondary" : "button--primary")} disabled={starting || locked} onClick={onResume}>
                 <RotateCw size={16} />{starting ? "در حال اتصال…" : opened === job.token ? "بررسی دسترسی و ادامه" : "ادامه از همین صفحه"}
               </button>
             </div>
@@ -136,6 +140,8 @@ export default function BoardPage() {
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const [previous, setPrevious] = useState(false);
+  // Only report completion for a run seen in progress during this visit.
+  const [reportRun, setReportRun] = useState(null);
   const pendingResume = useRef(null);
   const [version, setVersion] = useState(0);
 
@@ -161,6 +167,7 @@ export default function BoardPage() {
             notifyToast("success", "دسترسی به ستاد برقرار شد و دریافت آگهی‌ها ادامه یافت.");
           }
         }
+        if (status.running || status.token) setReportRun(status.started);
         setJob({ ...status, checkedAt: Date.now() });
         if (first || (!status.running && !status.token) || (status.running && !previous && status.requests !== lastRequest && Date.now() - lastRead >= 5000)
             || (status.token && status.token !== lastToken)) {
@@ -195,6 +202,7 @@ export default function BoardPage() {
     try {
       const next = resume ? await boardApi.resume(job.token) : await boardApi.refresh();
       pendingResume.current = resume ? next : null;
+      setReportRun(next.started);
       setJob(next);
       if (!resume) setPrevious(false);
       setVersion((value) => value + 1);
@@ -209,17 +217,21 @@ export default function BoardPage() {
   return (
     <div className="dashboard-content global-search-content board-page">
       <section className="page-heading">
-        <div>
-          <h1>خرید</h1>
-          <p>{data?.updated ? "آخرین دریافت کامل " + date.format(new Date(data.updated)) : "جست‌وجو با کلیدواژه‌های تنظیمات"}</p>
+        <h1>خرید</h1>
+        <div className="board-update">
+          <button className={job.token ? "button button--secondary" : "button button--primary"} onClick={() => refresh()} disabled={!data || starting || job.running || job.manual_at > job.server_time}>
+            <RefreshCw size={16} className={job.running ? "spin" : ""} />
+            {job.running ? "در حال جست‌وجو" : job.token ? "شروع از ابتدا" : "به‌روزرسانی خرید"}
+          </button>
+          {data?.updated && <small className="collection-action-card__last-updated">
+            {"آخرین اجرای موفق " + new Date(data.updated).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}
+          </small>}
         </div>
-        <button className={job.token ? "button button--secondary" : "button button--primary"} onClick={() => refresh()} disabled={!data || starting || job.running || job.manual_at > job.server_time}>
-          <RefreshCw size={16} className={job.running ? "spin" : ""} />
-          {job.running ? "در حال جست‌وجو" : job.token ? "شروع از ابتدا" : "به‌روزرسانی خرید"}
-        </button>
       </section>
       {error && <p role="alert" className="board-info">{error}</p>}
-      <BoardProgress job={job} data={data} starting={starting} onResume={() => refresh(true)} />
+      {job.started && (job.running || job.error || job.started === reportRun) &&
+        <BoardProgress job={job} data={data} starting={starting} onResume={() => refresh(true)}
+          onDismiss={() => setReportRun(null)} />}
       <BoardResults data={data} previous={previous} onPrevious={setPrevious} />
     </div>
   );

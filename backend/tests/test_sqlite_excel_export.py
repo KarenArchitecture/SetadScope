@@ -92,6 +92,7 @@ def test_excel_download_routes(client_with_data, route, params, identity_column,
         rows = list(sheet.values)
         assert {row[identity_column] for row in rows[1:]} == expected
         assert rows[0][-1] == "لینک آگهی"
+        assert "لینک منبع" not in rows[0]
         for row in sheet.iter_rows(min_row=2):
             link = row[-1]
             number = row[identity_column].value
@@ -120,7 +121,7 @@ def test_auction_excel_uses_business_columns_and_includes_document_deadline_and_
     assert headers == [
         "شماره مزایده / حراج", "دسته", "عنوان", "عنوان مورد", "سازمان", "استان", "شهر",
         "تاریخ اعلام در سایت", "مهلت پیشنهاد", "مهلت دریافت اسناد",
-        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک منبع", "لینک آگهی",
+        "مبلغ پایه", "مبلغ ودیعه", "تاریخ اعلام برنده", "تاریخ بازگشایی", "لینک آگهی",
     ]
     row = list(sheet.values)[1]
     assert row[9]
@@ -405,7 +406,10 @@ def test_board_clearance_link_matches_workbook(monkeypatch):
     )
     monkeypatch.setattr(board_api, "board_rows", lambda db, batch: {"items": [row]})
     payload = board_api.BoardExport(ids=[row["id"]], batch="test")
-    response = board_api.export_board(payload, db=None, progress=None)
+    progress = ExportProgress()
+    response = board_api.export_board(payload, db=None, progress=progress)
+    assert progress.snapshot.phase == "finalizing"
+    assert progress.snapshot.processed == progress.snapshot.total == 1
     sheet = load_workbook(BytesIO(response.body)).active
     assert sheet.cell(1, sheet.max_column).value == "لینک آگهی"
     assert sheet.cell(2, sheet.max_column).hyperlink.target == row["source_url"]
