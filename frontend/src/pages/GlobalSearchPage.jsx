@@ -221,7 +221,7 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       label: "مهلت پیشنهاد",
       sortable: true,
       sortKey: "deadline_at",
-      className: "date-cell",
+      className: "date-cell deadline-column",
       width: "120px",
       render: (item) => (
         <div className="deadline-cell">

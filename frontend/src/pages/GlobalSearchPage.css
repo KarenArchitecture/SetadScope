@@ -192,3 +192,22 @@
   .listing-type-filter { width: 100%; }
   .listing-type-filter__trigger { width: 100%; justify-content: space-between; }
 }
+
+
+.global-search-content .auction-table th.deadline-column {
+  text-align: center;
+}
+.global-search-content .auction-table th.deadline-column .table-sort {
+  justify-content: center;
+  text-align: center;
+}
+.global-search-content .auction-table td.deadline-column,
+.global-search-content .deadline-cell {
+  text-align: center;
+}
+.global-search-content .deadline-cell {
+  justify-items: center;
+}
+.global-search-content .deadline-cell span {
+  text-align: center;
+}
