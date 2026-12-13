@@ -1,5 +1,7 @@
 """Sequential public Central Board searches, independent of collection jobs."""
-from time import sleep
+import json
+from email.utils import parsedate_to_datetime
+from time import sleep, time
 
 import requests
 
@@ -22,12 +24,29 @@ class BoardError(Exception):
     pass
 
 
+class BoardWait(BoardError):
+    def __init__(self, response):
+        super().__init__(f"دریافت از ستاد موقتاً متوقف شد (خطای {response.status_code}).")
+        self.delay = 0
+        header = response.headers.get("Retry-After")
+        if header:
+            try:
+                self.delay = max(0, int(header))
+            except ValueError:
+                try:
+                    self.delay = max(0, parsedate_to_datetime(header).timestamp() - time())
+                except (ValueError, TypeError, OverflowError, OSError):
+                    pass
+
+
 def fetch_page(session, word, page):
     response = session.get(
         URL, params={**FILTERS, "keyword": word, "pageNumber": page},
         timeout=(8, 30), allow_redirects=False,
     )
-    if response.status_code in (403, 429):
+    if response.status_code in (428, 429):
+        raise BoardWait(response)
+    if response.status_code == 403:
         raise BoardError("دسترسی محدود شده است. وضعیت و کد امنیتی را در برد ستاد بررسی کنید.")
     if response.status_code != 200:
         raise BoardError(f"برد ستاد خطای {response.status_code} برگرداند.")
@@ -49,22 +68,24 @@ def card_identity(card):
     return key
 
 
-def search_keywords(words, report):
-    unique = {}
-    requests_sent = 0
+def search_keywords(words, report, checkpoint, requests_sent):
+    unique = checkpoint["unique"]
     with requests.Session() as session:
         session.trust_env = False
         session.headers.update({"Accept": "application/json", "Origin": "https://fe.setadiran.ir"})
-        for index, word in enumerate(words, 1):
-            page = 0
-            pages = None
-            received = 0
-            seen_pages = set()
+        for offset in range(checkpoint["completed"], len(words)):
+            word = words[offset]
+            page = checkpoint["page"]
+            pages = checkpoint.get("pages")
+            received = checkpoint.get("received", 0)
+            seen_pages = checkpoint.get("seen", [])
             while pages is None or page < pages:
                 if requests_sent:
                     sleep(1)
                 requests_sent += 1
-                report(index=index, word=word, page=page + 1, pages=pages, requests=requests_sent)
+                report(index=offset + 1, word=word, page=page + 1, pages=pages,
+                       page_done=page, received=received, expected=checkpoint.get("expected"),
+                       requests=requests_sent)
                 payload = fetch_page(session, word, page)
                 try:
                     rows = extract_rows(payload)
@@ -75,16 +96,15 @@ def search_keywords(words, report):
                     raise BoardError("نتایج ناقص دریافت شد. دوباره تلاش کنید.")
                 if pages is None:
                     pages = count
-                    expected = total
+                expected = checkpoint.get("expected", total)
                 received += len(rows)
                 if page + 1 == pages and received < expected:
                     raise BoardError("همه نتایج واژه دریافت نشد. دوباره تلاش کنید.")
                 if not all(isinstance(card, dict) for card in rows):
                     raise BoardError("اطلاعات کارت‌های برد معتبر نیست.")
-                identities = tuple(card_identity(card) for card in rows)
+                identities = [json.dumps(card_identity(card)) for card in rows]
                 if identities in seen_pages:
                     raise BoardError("برد یک صفحه تکراری برگرداند. دوباره تلاش کنید.")
-                seen_pages.add(identities)
                 for key, card in zip(identities, rows):
                     if key not in unique:
                         display = {name: card.get(name) for name in (
@@ -98,5 +118,18 @@ def search_keywords(words, report):
                     if word not in matches:
                         matches.append(word)
                 page += 1
-                report(pages=pages, found=len(unique), completed=index if page == pages else index - 1)
+                done = page == pages
+                checkpoint.update(
+                    completed=offset + int(done), page=0 if done else page,
+                    received=0 if done else received, pages=None if done else pages,
+                    seen=[] if done else [*seen_pages, identities],
+                )
+                seen_pages = checkpoint["seen"]
+                if done:
+                    checkpoint.pop("expected", None)
+                else:
+                    checkpoint["expected"] = expected
+                report(pages=pages, page_done=page, received=received,
+                       expected=expected, found=len(unique), completed=checkpoint["completed"],
+                       attempts=0)
     return list(unique.values())
