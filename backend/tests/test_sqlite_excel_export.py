@@ -397,7 +397,7 @@ def test_global_search_source_view_identity_and_failure_page(client_with_data, m
 def test_board_clearance_link_matches_workbook(monkeypatch):
     from app import board_api
 
-    item = {"card": {"tagCode": 341, "partyNumber": "1406146", "number": "3005106161000229"},
+    item = {"card": {"boardCode": 3, "tagCode": 31, "partyNumber": "1406146", "number": "3005106161000229"},
             "keywords": ["اشجار"]}
     row = board_api.listing(item, 0, ["اشجار"])
     assert row["source_url"] == (
@@ -413,5 +413,8 @@ def test_board_clearance_link_matches_workbook(monkeypatch):
     sheet = load_workbook(BytesIO(response.body)).active
     assert sheet.cell(1, sheet.max_column).value == "لینک آگهی"
     assert sheet.cell(2, sheet.max_column).hyperlink.target == row["source_url"]
+    item["card"]["boardCode"] = 1
+    assert board_api.listing(item, 0, [])["source_url"] is None
+    item["card"]["boardCode"] = 3
     item["card"]["partyNumber"] = None
     assert board_api.listing(item, 0, [])["source_url"] is None

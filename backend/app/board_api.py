@@ -183,7 +183,7 @@ def listing(item, index, words):
     )
     party = str(card.get("partyNumber") or "")
     link = None
-    if code in ("341", "342", "343") and party.isascii() and party.isdigit() and len(party) <= 40:
+    if str(card.get("boardCode") or "") == "3" and party.isascii() and party.isdigit() and len(party) <= 40:
         link = build_centralboard_detail_url(party)
     return {
         "record_type": "board", "id": item.get("id", str(index)), "keywords": item["keywords"],

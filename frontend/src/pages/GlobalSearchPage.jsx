@@ -159,7 +159,8 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
       label: "نوع معامله",
       sortable: true,
       sortKey: "record_type",
-      width: "5%",
+      width: "110px",
+      className: "transaction-type-column",
       render: (item) => <TypeBadge kind={item.record_type} label={item.record_type_label} />,
     },
     {
@@ -187,17 +188,17 @@ export default function GlobalSearchPage({ query, onQueryChange }) {
     },
     { key: "city", label: "شهر", sortable: true, sortKey: "city", width: "4.5%" },
     { key: "province", label: "استان", sortable: true, sortKey: "province", width: "4.5%" },
-    ...(!activeType || activeType.key !== "tender" ? [{
+    {
       key: "base_total_price",
-      label: "مبلغ پایه",
+      label: "مبلغ پایه (ریال)",
       sortable: true,
       sortKey: "base_total_price",
       className: "numeric-cell",
       width: "170px",
       render: (item) => item.base_total_price == null
         ? "—"
-        : formatNumber(item.base_total_price) + (item.money_unit === "IRR" ? " ریال" : ""),
-    }] : []),
+        : formatNumber(item.base_total_price),
+    },
     {
       key: "announcement_at",
       label: "تاریخ اعلام",

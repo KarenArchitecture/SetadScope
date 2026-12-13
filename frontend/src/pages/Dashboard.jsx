@@ -972,12 +972,7 @@ export default function Dashboard({ kind }) {
       { key: "province", label: "استان", sortable: true, sortKey: "province" },
       {
         key: "base_total_price",
-        label:
-          auctionCategory === "rental"
-            ? "مبلغ پایه اجاره"
-            : auctionCategory === "clearance"
-              ? "مبلغ پایه (ریال)"
-              : "مبلغ پایه",
+        label: "مبلغ پایه (ریال)",
         sortable: true,
         sortKey: "base_total_price",
         className: "numeric-cell",

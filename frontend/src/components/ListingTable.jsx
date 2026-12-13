@@ -170,7 +170,7 @@ export default function ListingTable({
                   </th>
                 );
               })}
-              <th className="table-actions-cell"><span className="sr-only">عملیات</span></th>
+              <th className="table-actions-cell">جزئیات</th>
             </tr>
           </thead>
           <tbody>
@@ -205,7 +205,12 @@ export default function ListingTable({
                   />
                 </td>}
                 {columns.map((column) => (
-                  <td key={column.key} className={column.className || ""}>
+                  <td key={column.key} className={column.className || ""}
+                    title={column.tooltip ? column.tooltip(item) : String(
+                      column.key === "title" ? item.title || "" :
+                      column.key === "keywords" ? (item.keywords || []).join("، ") :
+                      item[column.key] ?? ""
+                    )}>
                     <span className="table-cell-label" aria-hidden="true">{column.label}</span>
                     {column.render
                       ? column.render(item)

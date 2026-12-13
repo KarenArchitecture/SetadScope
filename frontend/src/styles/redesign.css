@@ -917,3 +917,43 @@ html[data-theme="dark"] .collection-progress--failed .collection-progress__fill 
   }
   .auction-table colgroup { display: none; }
 }
+
+/* A stable row rhythm, with full cell content available via the native tooltip. */
+.auction-table tbody tr:not(:has(.table-message)) { height: 76px; max-height: 76px; }
+.auction-table tbody td:not(.table-message) {
+  height: 76px;
+  max-height: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.auction-table .auction-title-cell,
+.auction-table .global-result-title,
+.auction-table .deadline-cell {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.auction-table .auction-title-cell strong,
+.auction-table .auction-title-cell span,
+.auction-table .auction-title-cell small,
+.auction-table .deadline-cell strong,
+.auction-table .deadline-cell span,
+.auction-table .global-result-source {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.auction-table .transaction-type-column,
+.auction-table .transaction-type-column .table-sort {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.auction-table .transaction-type-column .table-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.auction-table .table-actions-cell { text-align: center; white-space: nowrap; }

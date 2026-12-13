@@ -41,7 +41,7 @@ function deadline(row) {
 }
 
 const fields = [
-  ["title", "عنوان معامله", "18%"], ["board", "نوع معامله", "6%"],
+  ["title", "عنوان معامله", "18%"], ["board", "نوع معامله", "100px", "transaction-type-column"],
   ["category", "دسته", "7%"], ["keywords", "کلیدواژه‌ها", "8%"],
   ["organization", "سازمان برگزارکننده", "10%"], ["city", "شهر", "5%"], ["province", "استان", "5%"],
   ["price", "مبلغ پایه (ریال)", "145px", "numeric-cell"],
